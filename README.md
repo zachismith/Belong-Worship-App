@@ -26,6 +26,14 @@ python3 -m http.server 8000
 
 Then open the address it prints. Opening `index.html` straight from the file system works too, but offline support and installing need a server (`localhost` counts).
 
+## Open it on Windows with one click
+
+1. Download the app's folder (on GitHub: **Code**, then **Download ZIP**) and unzip it somewhere it will stay, such as Documents.
+2. Double-click **Set up Belong on Windows.bat**. This puts a **Belong** icon on your Desktop and in the Start menu and opens the app.
+3. From then on, double-click the Belong icon. The app opens in its own window (Edge or Chrome app mode).
+
+Nothing needs to be installed: the launcher (`launcher/Belong.ps1`) uses Windows PowerShell to serve the folder at `http://localhost:47321` in the background. Songs are saved for that address, so keep the port as it is. If you move the folder, run the setup file again. To stop the background server, run `launcher\Belong.ps1 -Stop` (or sign out or restart).
+
 ## Install on a phone
 
 1. Host the folder on any HTTPS static host (Netlify, Vercel, Cloudflare Pages, or GitHub Pages).
@@ -44,6 +52,8 @@ Then open the address it prints. Opening `index.html` straight from the file sys
 | `js/glyphs.js` | Sampled Arial letter outlines for reading SongSelect PDFs |
 | `sw.js`, `manifest.webmanifest` | Offline cache and install settings |
 | `icons/` | App icons made from the Belong logo |
+| `Set up Belong on Windows.bat` | One-time setup: adds the Belong Desktop and Start menu icon |
+| `launcher/` | Windows launcher script, shortcut installer and icon |
 
 ## Next steps
 
