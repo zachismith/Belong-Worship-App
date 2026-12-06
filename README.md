@@ -7,9 +7,10 @@ Chord charts and lyrics for the Belong Church worship team. It runs in any brows
 - **Song library** with search. Ships with three public-domain hymns as samples.
 - **Chord charts** laid out like a lead sheet: title, key, tempo and time, section labels (Verse, Chorus, Bridge), and chords set over the syllable they land on.
 - **Lyrics only** view, for singers and slides.
-- **Transpose** to any key, **Nashville numbers**, text size, and a two-column layout on wide screens.
+- **Transpose** to any key, **Nashville numbers**, text size, and a two-column layout on wide screens. A song with no `{key}` gets its key worked out from its chords, so transposing and numbers still work. The editor's **Key** menu moves a whole song to a new key for good.
+- **Hideable song list** on wide screens: the panel button at the left of the toolbar, or Ctrl+\\.
 - **Editor** with a live preview. Songs are written in [ChordPro](https://www.chordpro.org/) style: `A[G]mazing [G7]grace`. It has buttons to insert the chords of the song's key, and converts pasted charts with chord lines above lyric lines.
-- **PDF import**, including SongSelect chord chart PDFs. SongSelect draws its lyrics and chords as shapes rather than text, so `js/pdf-import.js` reads each letter by matching its outline against Arial (`js/glyphs.js`). The result opens in the editor to check before saving. Scanned or photographed PDFs have no shapes or text to read and are not supported.
+- **PDF import**, including SongSelect chord chart PDFs. SongSelect draws its lyrics and chords as shapes rather than text, so `js/pdf-import.js` reads each letter by matching its outline against Arial (`js/glyphs.js`). The key is read from the chart's "Key - C" line, or worked out from the chords when the chart has none. The result opens in the editor to check before saving. Scanned or photographed PDFs have no shapes or text to read and are not supported.
 - **Works offline** after the first visit.
 
 Songs are saved in the browser's local storage, on that device only. Syncing between devices needs a backend (see Next steps).

@@ -7,10 +7,42 @@ const CRE=/^([A-G][#b]?)([^\/\s]*)(?:\/([A-G][#b]?))?$/;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
 const mod=n=>((n%12)+12)%12;
-const keyInfo=k=>{const m=/^([A-G][#b]?)(m(?!aj))?/.exec((k||'').trim());return m&&NI[m[1]]!=null?{r:NI[m[1]],minor:!!m[2]}:null};
+const keyInfo=k=>{const m=/^([A-Ga-g][#b]?)\s*(m(?!aj)|min)?/i.exec((k||'').trim().replace(/♯/g,'#').replace(/♭/g,'b'));if(!m)return null;const root=m[1][0].toUpperCase()+m[1].slice(1);return NI[root]!=null?{r:NI[root],minor:!!m[2]&&!/^M$/.test(m[2])}:null};
 const flatsFor=(r,minor)=>[5,10,3,8,1,6].includes(minor?mod(r+3):r);
 const nm=(i,fl)=>(fl?FL:SH)[mod(i)];
 const keyName=(r,minor)=>nm(r,flatsFor(r,minor))+(minor?'m':'');
+/* Guess a song's key from its chords: score every major key by how well the chords fit it,
+   with extra weight on the first and last chord; then check whether the relative minor fits better. */
+function guessKey(chords){
+  const cs=chords.map(c=>CRE.exec(String(c).trim())).filter(m=>m&&NI[m[1]]!=null)
+    .map(m=>({r:NI[m[1]],q:/^(dim|°|m7b5|ø)/.test(m[2])?'d':/^m(?!aj)|^min/.test(m[2])?'m':/^(sus|5$)/.test(m[2])?'?':'M',b:m[3]&&NI[m[3]]!=null?NI[m[3]]:null}));
+  if(!cs.length)return null;
+  const DIA={0:['M',3],2:['m',1.2],4:['m',1],5:['M',2],7:['M',2.5],9:['m',1.5],11:['d',.5]};
+  let best=null;
+  for(let t=0;t<12;t++){let sc=0;
+    for(const c of cs){const d=DIA[mod(c.r-t)];
+      if(d)sc+=c.q==='?'||c.q===d[0]?d[1]:.3;else sc+=mod(c.r-t)===10&&c.q==='M'?.2:-1;
+      if(c.b!=null)sc+=DIA[mod(c.b-t)]?.2:-.3}
+    const f=cs[0],l=cs[cs.length-1];
+    if(f.r===t&&f.q!=='m')sc+=2;if(l.r===t&&l.q!=='m')sc+=3;
+    if(!best||sc>best.sc)best={sc,t}}
+  const rel=mod(best.t+9),f=cs[0],l=cs[cs.length-1],cnt=r=>cs.filter(c=>c.r===r).length;
+  const minor=(l.r===rel&&l.q==='m'&&!(f.r===best.t&&f.q!=='m'))||(f.r===rel&&f.q==='m'&&cnt(rel)>cnt(best.t));
+  return minor?{r:rel,minor:true}:{r:best.t,minor:false}}
+const chordsOf=src=>[...String(src).matchAll(/\[([^\]]+)\]/g)].map(m=>m[1]);
+/* The key to transpose and number from: the song's {key}, or else a guess from its chords */
+const songKey=(meta,src)=>{const ki=keyInfo(meta.key);if(ki)return{...ki,guessed:false};const g=guessKey(chordsOf(src));return g?{...g,guessed:true}:null};
+/* Rewrite a song's chords and {key} into another key */
+function transposeSrc(src,by){
+  const m0=parse(src).meta,ki=songKey(m0,src);if(!ki)return src;
+  const to=mod(ki.r+by),fl=flatsFor(to,ki.minor),name=keyName(to,ki.minor);
+  const tc=c=>{const m=CRE.exec(c.trim());if(!m||NI[m[1]]==null)return c;return nm(NI[m[1]]+by,fl)+m[2]+(m[3]?'/'+nm(NI[m[3]]+by,fl):'')};
+  let out=String(src).replace(/\[([^\]]*)\]/g,(_,c)=>'['+tc(c)+']');
+  if(/^\s*\{\s*key\s*:[^}]*\}\s*$/im.test(out))out=out.replace(/^(\s*)\{\s*key\s*:[^}]*\}/im,'$1{key: '+name+'}');
+  else out=addKey(out,name);
+  return out}
+/* Put a {key: X} line after the other header lines */
+const addKey=(src,name)=>{const L=String(src).split('\n');let i=0;while(i<L.length&&/^\s*\{(t|title|st|subtitle|artist|author|composer)\s*:/i.test(L[i]))i++;L.splice(i,0,'{key: '+name+'}');return L.join('\n')};
 
 const SEED=[
 `{title: Amazing Grace}
@@ -146,15 +178,14 @@ function parse(src){
   for(const x of secs)while(x.lines.length&&x.lines[x.lines.length-1]===null)x.lines.pop();
   return{meta,secs:secs.filter(x=>x.label||x.lines.length)}}
 
-function chordFn(meta,off,num){
-  const ki=keyInfo(meta.key);
+function chordFn(ki,off,num){
   const fl=ki?flatsFor(mod(ki.r+off),ki.minor):false;
   return c=>{const m=CRE.exec(c.trim());if(!m||NI[m[1]]==null)return c;
     if(num&&ki)return DEG[mod(NI[m[1]]-ki.r)]+m[2]+(m[3]?'/'+DEG[mod(NI[m[3]]-ki.r)]:'');
     return nm(NI[m[1]]+off,fl)+m[2]+(m[3]?'/'+nm(NI[m[3]]+off,fl):'')}}
 
 function render(src,o){
-  const {meta,secs}=parse(src),x=chordFn(meta,o.off,o.num),ki=keyInfo(meta.key),ly=o.mode==='ly';
+  const {meta,secs}=parse(src),ki=songKey(meta,src),x=chordFn(ki,o.off,o.num),ly=o.mode==='ly';
   const line=g=>{
     if(g===null)return'<div class="gap"></div>';
     const text=g.map(z=>z.t).join('');
@@ -166,18 +197,20 @@ function render(src,o){
     if(ly&&!l.replace(/<div class="gap"><\/div>/g,''))return'';
     return`<section class="sec">${s.label?`<h3>${esc(s.label)}</h3>`:''}${l}</section>`}).join('');
   const chip=(k,v,c)=>v?`<div class="${c||''}"><small>${k}</small><b>${esc(v)}</b></div>`:'';
-  const key=ki?keyName(mod(ki.r+o.off),ki.minor):meta.key;
+  const key=ki?keyName(mod(ki.r+o.off),ki.minor):meta.key,orig=ki?keyName(ki.r,ki.minor):meta.key;
   return`<article class="sheet ${o.cols?'cols':''} ${ly?'lyr':''}">
     <header class="head"><div><h1>${esc(meta.title||'Untitled song')}</h1>${meta.author?`<p>${esc(meta.author)}</p>`:''}</div>
-    <div class="meta">${chip('Key',key,'k')}${o.off&&ki?chip('Original',meta.key):''}${chip('Tempo',meta.tempo)}${chip('Time',meta.time)}${chip('Capo',meta.capo)}</div></header>
+    <div class="meta">${chip(ki&&ki.guessed?'Key (from chords)':'Key',key,'k')}${o.off&&ki?chip('Original',orig):''}${chip('Tempo',meta.tempo)}${chip('Time',meta.time)}${chip('Capo',meta.capo)}</div></header>
     <div class="body">${body||'<p class="ln" style="color:var(--mute)">Nothing here yet. Add lyrics with chords in [brackets].</p>'}</div>
     ${meta.copyright||meta.ccli?`<p class="copy">${esc(meta.copyright||'')}${meta.ccli?' · CCLI '+esc(meta.ccli):''}</p>`:''}</article>`}
 
 const songMeta=s=>parse(s.src).meta;
+const keyCache=new Map();
+const keyOfSong=s=>{let k=keyCache.get(s.src);if(k===undefined){k=songKey(parse(s.src).meta,s.src);keyCache.set(s.src,k)}return k};
 function drawList(){
   const rows=store.songs.map(s=>({s,m:songMeta(s)})).filter(r=>!q||((r.m.title||'')+' '+(r.m.author||'')+' '+r.s.src).toLowerCase().includes(q))
     .sort((a,b)=>(a.m.title||'').localeCompare(b.m.title||''));
-  $('list').innerHTML=rows.length?rows.map(({s,m})=>{const ki=keyInfo(m.key),k=ki?keyName(mod(ki.r+(store.off[s.id]||0)),ki.minor):(m.key||'–');
+  $('list').innerHTML=rows.length?rows.map(({s,m})=>{const ki=keyOfSong(s),k=ki?keyName(mod(ki.r+(store.off[s.id]||0)),ki.minor):(m.key||'–');
     return`<li><a href="#s-${esc(s.id)}" aria-current="${s.id===cur}"><b>${esc(m.title||'Untitled')}</b><small>${esc(m.author||'No author')}</small><i>${esc(k)}</i></a></li>`}).join('')
     :`<li class="empty">${q?'No songs match.':'No songs yet. Tap New to write one.'}</li>`;
   $('count').textContent=store.songs.length+(store.songs.length===1?' song':' songs')}
@@ -185,7 +218,7 @@ function drawList(){
 function drawSong(){
   const s=store.songs.find(z=>z.id===cur);
   if(!s){$('view').innerHTML='<article class="sheet"><p>Pick a song from the list, or create a new one.</p></article>';return}
-  const p=store.prefs,off=store.off[s.id]||0,m=songMeta(s),ki=keyInfo(m.key);
+  const p=store.prefs,off=store.off[s.id]||0,m=songMeta(s),ki=keyOfSong(s);
   document.documentElement.style.setProperty('--fs',p.fs+'px');
   $('view').innerHTML=render(s.src,{off,mode:p.mode,num:p.num,cols:p.cols});
   $('key').innerHTML=ki?Array.from({length:12},(_,i)=>{const o=mod(i-ki.r);const sh=o>6?o-12:o;return`<option value="${sh}" ${sh===(((off%12)+18)%12-6)?'selected':''}>${keyName(i,ki.minor)}</option>`}).join(''):'<option>No key</option>';
@@ -213,6 +246,10 @@ $('cols').onclick=()=>{store.prefs.cols=!store.prefs.cols;persist();drawSong()};
 $('sm').onclick=()=>{store.prefs.fs=Math.max(14,store.prefs.fs-1);persist();drawSong()};
 $('lg').onclick=()=>{store.prefs.fs=Math.min(34,store.prefs.fs+2);persist();drawSong()};
 $('back').onclick=()=>{location.hash='songs'};
+/* Hide or show the song list on wide screens; the choice is remembered */
+const drawSide=()=>{const h=!!store.prefs.side;document.body.classList.toggle('noside',h);$('side').setAttribute('aria-expanded',!h);$('side').title=(h?'Show':'Hide')+' song list (Ctrl+\\)'};
+$('side').onclick=()=>{store.prefs.side=!store.prefs.side;persist();drawSide()};
+drawSide();
 $('q').oninput=e=>{q=e.target.value.trim().toLowerCase();drawList()};
 
 /* chords-over-lyrics text (two-line style) -> inline ChordPro */
@@ -247,11 +284,12 @@ function openEd(id,src){
   editing=id;$('src').value=src;$('etitle').textContent=id?'Edit song':'New song';
   $('del').style.display=id?'':'none';$('ed').classList.add('on');$('ed').dataset.tab='write';edDraw();$('src').focus()}
 function edDraw(){
-  const v=$('src').value,m=parse(v).meta,ki=keyInfo(m.key)||{r:0,minor:false};
+  const v=$('src').value,m=parse(v).meta,sk=songKey(m,v),ki=sk||{r:0,minor:false};
   const r=ki.minor?mod(ki.r+3):ki.r,fl=flatsFor(r,false);
   const dia=[[0,''],[2,'m'],[4,'m'],[5,''],[7,''],[9,'m']].map(([i,q])=>nm(r+i,fl)+q);
   dia.push(nm(r,fl)+'/'+nm(r+4,fl),nm(r+5,fl)+'2',nm(r+7,fl)+'sus');
-  $('tools').innerHTML='<span>Insert chord</span>'+dia.map(c=>`<button class="b c" type="button" data-ins="[${esc(c)}]">${esc(c)}</button>`).join('')
+  const keySel=sk?'<span>Key</span><select class="b" id="ekey" aria-label="Change the song\'s key" title="Change the song\'s key: rewrites every chord">'+Array.from({length:12},(_,i)=>`<option value="${mod(i-sk.r)}" ${i===sk.r?'selected':''}>${keyName(i,sk.minor)}${i===sk.r&&sk.guessed?' (from chords)':''}</option>`).join('')+'</select>':'';
+  $('tools').innerHTML=keySel+'<span>Insert chord</span>'+dia.map(c=>`<button class="b c" type="button" data-ins="[${esc(c)}]">${esc(c)}</button>`).join('')
    +'<span>Section</span>'+['Verse','Chorus','Bridge','Tag'].map(s=>`<button class="b" type="button" data-sec="${s}">${s}</button>`).join('')
    +'<button class="b" type="button" id="conv" title="Turn chord lines above lyric lines into inline [chords]">Convert chords-over-lyrics</button>';
   $('prev').innerHTML=render(v,{off:0,mode:'ch',num:false,cols:false})}
@@ -260,6 +298,8 @@ $('tools').onclick=e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.ins)insertAt(b.dataset.ins);
   else if(b.dataset.sec){const n=(($('src').value.match(new RegExp('^'+b.dataset.sec+'\\b','gim'))||[]).length)+1;insertAt(`\n${b.dataset.sec}${b.dataset.sec==='Verse'?' '+n:''}\n`)}
   else if(b.id==='conv'){const a=$('src'),v=convert(a.value);if(v===a.value)toast('No chord-only lines found');else{a.select();document.execCommand?.('insertText',false,v)||(a.value=v);edDraw();toast('Converted to inline chords')}}};
+$('tools').onchange=e=>{if(e.target.id!=='ekey')return;const by=+e.target.value;if(!by)return;
+  const a=$('src'),v=transposeSrc(a.value,by);a.focus();a.select();if(!document.execCommand?.('insertText',false,v))a.value=v;a.setSelectionRange(0,0);a.scrollTop=0;edDraw();toast('Song moved to '+parse(v).meta.key)};
 let edT;$('src').oninput=()=>{clearTimeout(edT);edT=setTimeout(edDraw,120)};
 $('edit').onclick=()=>{const s=store.songs.find(z=>z.id===cur);if(s)openEd(s.id,s.src)};
 $('newsong').onclick=()=>openEd(null,TEMPLATE);
@@ -292,6 +332,9 @@ async function readPdf(file){
     if(conts.length&&conts.length<20000)items.push(...vecItems(conts));
     pages.push({w:vp.width,h:vp.height,items})}
   return pages}
+/* An imported song with no usable {key} gets one guessed from its chords, so transposing and numbers work */
+const withKey=src=>{if(keyInfo(parse(src).meta.key))return{src};const g=guessKey(chordsOf(src));if(!g)return{src};
+  const name=keyName(g.r,g.minor);return{src:/^\s*\{\s*key\s*:[^}]*\}\s*$/im.test(src)?src.replace(/^(\s*)\{\s*key\s*:[^}]*\}/im,'$1{key: '+name+'}'):addKey(src,name),guessed:name}};
 const busy=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.h)};
 $('imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   const nameTitle=`{title: ${f.name.replace(/\.[^.]+$/,'')}}\n`;
@@ -299,11 +342,12 @@ $('imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)re
     if(/\.pdf$/i.test(f.name)||f.type==='application/pdf'){
       busy('Reading PDF…');const pages=await readPdf(f);const t=pdfToChordPro(pages);
       if(!t||!t.replace(/\{[^}]*\}/g,'').trim()){toast('No text found. This PDF looks like a scan or photo.');return}
-      openEd(null,/\{title:/.test(t)?t:nameTitle+t);toast('Converted from PDF. Check the chords, then Save.');return}
+      const k=withKey(/\{title:/.test(t)?t:nameTitle+t);
+      openEd(null,k.src);toast(k.guessed?`Converted from PDF. No key on the chart, so it is set to ${k.guessed} from the chords. Check it, then Save.`:'Converted from PDF. Check the chords, then Save.');return}
     let t=await f.text();if(!t.includes('[')&&t.split('\n').some(isChordLine))t=convert(t);
-    openEd(null,/\{\s*(t|title)\s*:/i.test(t)?t:nameTitle+t)}
+    const k=withKey(/\{\s*(t|title)\s*:/i.test(t)?t:nameTitle+t);openEd(null,k.src);if(k.guessed)toast(`No key in the file, so it is set to ${k.guessed} from the chords.`)}
   catch(err){toast(err&&err.message&&/load the PDF/.test(err.message)?err.message:'Could not read that file.')}};
-document.addEventListener('keydown',e=>{if($('ed').classList.contains('on')){if(e.key==='Escape')$('cancel').click();if((e.metaKey||e.ctrlKey)&&e.key==='s'){e.preventDefault();$('save').click()}}});
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='\\'&&!$('ed').classList.contains('on')){e.preventDefault();$('side').click();return}if($('ed').classList.contains('on')){if(e.key==='Escape')$('cancel').click();if((e.metaKey||e.ctrlKey)&&e.key==='s'){e.preventDefault();$('save').click()}}});
 window.addEventListener('hashchange',route);
 route();
 }
