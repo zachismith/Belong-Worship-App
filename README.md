@@ -38,9 +38,17 @@ The app's files are packaged inside the program, so it runs with no web server. 
 
 The installer is built by GitHub Actions (`.github/workflows/desktop.yml`) on every change to `main`. To run the desktop app from source: `cd desktop && npm install && npm start`.
 
+## Website (GitHub Pages)
+
+`.github/workflows/pages.yml` publishes the web app to GitHub Pages on every change to `main`, at `https://zachismith.github.io/Belong-Worship-App/`.
+
+One-time setup: in the repo go to **Settings**, **Pages**, and under **Build and deployment** set **Source** to **GitHub Actions**. Then run the workflow from the **Actions** tab (or push to `main`). GitHub Pages on a private repository needs a paid GitHub plan; on the free plan the repository has to be public.
+
+The site only hosts the app. Songs still live in each browser's local storage until a sync backend is added.
+
 ## Install on a phone
 
-1. Host the folder on any HTTPS static host (Netlify, Vercel, Cloudflare Pages, or GitHub Pages).
+1. Open the website (above) or host the folder on any HTTPS static host (Netlify, Vercel or Cloudflare Pages).
 2. Open the site on the phone.
 3. **iPhone:** Safari, Share, then **Add to Home Screen**. **Android:** Chrome menu, then **Install app**.
 
@@ -58,6 +66,7 @@ The installer is built by GitHub Actions (`.github/workflows/desktop.yml`) on ev
 | `icons/` | App icons made from the Belong logo |
 | `desktop/` | Windows desktop app (Electron): `main.js` opens the app in its own window; `copy-web.js` packages the web files |
 | `.github/workflows/desktop.yml` | Builds the Windows installer and publishes it to the latest release |
+| `.github/workflows/pages.yml` | Publishes the web app to GitHub Pages |
 
 ## Next steps
 
