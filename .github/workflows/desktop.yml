@@ -1,0 +1,46 @@
+name: Windows desktop app
+
+# Builds the Belong installer for Windows.
+# Every run keeps the installer as a downloadable artifact; runs on main also publish it
+# to the "Belong for Windows (latest)" release, which has a fixed download link.
+on:
+  push:
+    branches: [main]
+    paths: ['index.html', 'manifest.webmanifest', 'sw.js', 'css/**', 'js/**', 'icons/**', 'desktop/**', '.github/workflows/desktop.yml']
+  pull_request:
+    paths: ['index.html', 'manifest.webmanifest', 'sw.js', 'css/**', 'js/**', 'icons/**', 'desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Belong-Setup
+          path: desktop/dist/Belong-Setup-*.exe
+      - name: Publish to the latest release
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view desktop-latest >/dev/null 2>&1 || \
+            gh release create desktop-latest --title "Belong for Windows (latest)" \
+              --notes "Download Belong-Setup.exe and double-click it to install Belong. It adds Belong to your Desktop and Start menu."
+          cp dist/Belong-Setup-*.exe dist/Belong-Setup.exe
+          gh release upload desktop-latest dist/Belong-Setup.exe --clobber
