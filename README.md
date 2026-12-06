@@ -26,13 +26,17 @@ python3 -m http.server 8000
 
 Then open the address it prints. Opening `index.html` straight from the file system works too, but offline support and installing need a server (`localhost` counts).
 
-## Open it on Windows with one click
+## Windows desktop app
 
-1. Download the app's folder (on GitHub: **Code**, then **Download ZIP**) and unzip it somewhere it will stay, such as Documents.
-2. Double-click **Set up Belong on Windows.bat**. This puts a **Belong** icon on your Desktop and in the Start menu and opens the app.
-3. From then on, double-click the Belong icon. The app opens in its own window (Edge or Chrome app mode).
+Belong can be installed on a Windows PC as its own program.
 
-Nothing needs to be installed: the launcher (`launcher/Belong.ps1`) uses Windows PowerShell to serve the folder at `http://localhost:47321` in the background. Songs are saved for that address, so keep the port as it is. If you move the folder, run the setup file again. To stop the background server, run `launcher\Belong.ps1 -Stop` (or sign out or restart).
+1. Download **Belong-Setup.exe** from the [latest Windows release](https://github.com/zachismith/Belong-Worship-App/releases/tag/desktop-latest).
+2. Double-click it. Windows may say "Windows protected your PC" because the installer isn't code-signed: click **More info**, then **Run anyway**.
+3. Belong installs for your user account (no admin needed), adds a Belong icon to the Desktop and Start menu, and opens.
+
+The app's files are packaged inside the program, so it runs with no web server. PDF import downloads its PDF reader the first time it is used, so that step needs an internet connection. Uninstall from Windows Settings, Apps.
+
+The installer is built by GitHub Actions (`.github/workflows/desktop.yml`) on every change to `main`. To run the desktop app from source: `cd desktop && npm install && npm start`.
 
 ## Install on a phone
 
@@ -52,8 +56,8 @@ Nothing needs to be installed: the launcher (`launcher/Belong.ps1`) uses Windows
 | `js/glyphs.js` | Sampled Arial letter outlines for reading SongSelect PDFs |
 | `sw.js`, `manifest.webmanifest` | Offline cache and install settings |
 | `icons/` | App icons made from the Belong logo |
-| `Set up Belong on Windows.bat` | One-time setup: adds the Belong Desktop and Start menu icon |
-| `launcher/` | Windows launcher script, shortcut installer and icon |
+| `desktop/` | Windows desktop app (Electron): `main.js` opens the app in its own window; `copy-web.js` packages the web files |
+| `.github/workflows/desktop.yml` | Builds the Windows installer and publishes it to the latest release |
 
 ## Next steps
 

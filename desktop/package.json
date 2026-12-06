@@ -1,0 +1,33 @@
+{
+  "name": "belong-desktop",
+  "productName": "Belong",
+  "version": "1.0.0",
+  "description": "Belong worship chord charts",
+  "author": "Belong Church",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "copy-web": "node copy-web.js",
+    "start": "node copy-web.js && electron .",
+    "dist": "node copy-web.js && electron-builder --win nsis --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "church.belong.chordcharts",
+    "productName": "Belong",
+    "files": ["main.js", "web/**/*", "build/icon.png"],
+    "directories": { "output": "dist", "buildResources": "build" },
+    "win": { "target": "nsis", "icon": "build/icon.ico" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Belong",
+      "artifactName": "Belong-Setup-${version}.exe"
+    }
+  }
+}
