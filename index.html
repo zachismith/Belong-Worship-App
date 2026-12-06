@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Belong Chord Charts</title>
+<link rel="icon" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Belong">
+<meta name="theme-color" content="#89b68d">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Archivo+Narrow:wght@600;700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="song">
+<aside>
+  <div class="brand"><img src="icons/wordmark.png" alt="Belong Church" width="150" height="35"></div>
+  <div class="find"><input id="q" type="search" placeholder="Search songs" aria-label="Search songs"><button id="newsong" type="button">New</button></div>
+  <ul id="list"></ul>
+  <div class="foot"><label class="upl" for="imp">Upload PDF or ChordPro<input id="imp" type="file" accept="application/pdf,.pdf,.cho,.chordpro,.chopro,.crd,.pro,.txt" style="position:absolute;opacity:0;width:1px;height:1px"></label><span id="count"></span></div>
+</aside>
+<main id="main">
+  <div class="bar">
+    <button class="b back" id="back" type="button">‹ Songs</button>
+    <div class="grp"><span>Key</span><button class="b" id="dn" type="button" aria-label="Transpose down">−</button><select class="b" id="key" aria-label="Key"></select><button class="b" id="up" type="button" aria-label="Transpose up">+</button></div>
+    <div class="seg" role="group" aria-label="View"><button class="b" id="m-ch" type="button">Chords</button><button class="b" id="m-ly" type="button">Lyrics</button></div>
+    <button class="b" id="num" type="button" title="Nashville numbers">1‑4‑5</button>
+    <div class="grp"><button class="b" id="sm" type="button" aria-label="Smaller text">A−</button><button class="b" id="lg" type="button" aria-label="Larger text">A+</button></div>
+    <button class="b colsbtn" id="cols" type="button">2 columns</button>
+    <button class="b primary push" id="edit" type="button">Edit</button>
+  </div>
+  <div id="view"></div>
+  <p class="note">Sample songs are public-domain hymns with chords arranged for this demo. Songs you add are saved in this browser only.</p>
+</main>
+
+<div id="ed" data-tab="write" role="dialog" aria-label="Song editor">
+  <div class="ehead">
+    <h2 id="etitle">Edit song</h2>
+    <div class="seg etabs"><button class="b" id="t-w" type="button">Write</button><button class="b" id="t-p" type="button">Preview</button></div>
+    <button class="b danger" id="del" type="button">Delete</button>
+    <button class="b" id="cpy" type="button">Copy ChordPro</button>
+    <button class="b" id="cancel" type="button">Cancel</button>
+    <button class="b primary" id="save" type="button">Save</button>
+  </div>
+  <div class="tools" id="tools"></div>
+  <div class="panes"><textarea id="src" spellcheck="false" aria-label="Song in ChordPro format"></textarea><div id="prev"></div></div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="js/chordpro.js"></script>
+<script src="js/glyphs.js"></script>
+<script src="js/pdf-import.js"></script>
+<script src="js/app.js"></script>
+<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
+</body>
+</html>
