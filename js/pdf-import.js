@@ -115,7 +115,7 @@ function splitCols(pg,rows){
   for(const r of rows.filter(r=>r.y>=top)){const a=r.items.filter(o=>o.x<mid),b=r.items.filter(o=>o.x>=mid);if(a.length)L.push(mkRow(a));if(b.length)R.push(mkRow(b))}
   return rows.filter(r=>r.y<top).concat(L,R)}
 const FOOT=/(CCLI|SongSelect|Terms of Use|For use solely|All rights reserved|Admin\.? by|©|\(c\)\s|Copyright|Public Domain|Licen[cs]e\s*#|Page \d+ of \d+|^\d+$)/i;
-const META=[['key',/\bKey\s*[-:=]?\s*([A-Ga-g][#b]?m?)(?![a-z])/],['tempo',/\bTempo\s*[-:=]?\s*(\d{2,3})/i],['time',/\bTime(?:\s*Sig\w*)?\s*[-:=]?\s*(\d{1,2}\/\d{1,2})/i]];
+const META=[['key',/\b(?:Key|KEY)(?:\s+of)?\s*[-:=]?\s*([A-Ga-g][#b]?)\s?(m(?:in(?:or)?)?|maj(?:or)?|Maj(?:or)?|Min(?:or)?)?(?![a-z])/],['tempo',/\bTempo\s*[-:=]?\s*(\d{2,3})/i],['time',/\bTime(?:\s*Sig\w*)?\s*[-:=]?\s*(\d{1,2}\/\d{1,2})/i]];
 function merge(ch,ly){
   const toks=[];for(const m of ch.text.matchAll(/\S+/g))toks.push({c:m[0],x:ch.xs[m.index]});
   let t=ly.text;const xs=ly.xs,cw=ly.size*.5,words=[];
@@ -135,7 +135,7 @@ function pdfToChordPro(pages){
   const meta={},out=[],foot=[];let pend=null,seenSec=false;
   let all=[];pages.forEach((pg,pi)=>{
     let rows=pdfRows(pg).map(r=>{const drop=new Set();
-      for(const[k,re]of META){const m=re.exec(r.text);if(m){if(!meta[k])meta[k]=k==='key'?m[1][0].toUpperCase()+m[1].slice(1):m[1];for(let i=m.index;i<m.index+m[0].length;i++)if(r.ix[i]>=0)drop.add(r.ix[i])}}
+      for(const[k,re]of META){const m=re.exec(r.text);if(m){if(!meta[k])meta[k]=k==='key'?m[1][0].toUpperCase()+m[1].slice(1)+(m[2]&&/^m/i.test(m[2])&&!/^maj/i.test(m[2])?'m':''):m[1];for(let i=m.index;i<m.index+m[0].length;i++)if(r.ix[i]>=0)drop.add(r.ix[i])}}
       if(!drop.size)return r;const keep=r.items.filter((o,n)=>!drop.has(n));return keep.length?mkRow(keep):null}).filter(Boolean);
     splitCols(pg,rows).forEach(r=>all.push({...r,pi}))});
   if(!all.length)return null;
