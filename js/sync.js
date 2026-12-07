@@ -1,6 +1,6 @@
 /* Sign-in and team sync, with Firebase (Google sign-in and Firestore).
    Signed out, the app works as before from this device's own copy. Signed in with an approved Google account,
-   songs, people and Sunday plans are shared through Firestore and stay up to date live on every device.
+   songs, people and service plans are shared through Firestore and stay up to date live on every device.
    Firestore keeps its own offline copy, so changes made offline are sent when the connection is back.
    Who may sign in, and whether they can edit, is kept in Firestore's users collection, one document per Google
    email. Admins manage it on the Users page (#users). firestore.rules enforces the same on the server. */
@@ -27,8 +27,11 @@ const KINDS={
   people:{all:()=>st().people,id:r=>r.id,pick:r=>({name:String(r.name||''),updated:+r.updated||0}),
     put(id,d){const L=st().people,i=L.findIndex(s=>s.id===id),r={id,...d};if(i<0)L.push(r);else L[i]=r},
     del(id){st().people=st().people.filter(s=>s.id!==id)}},
-  services:{all:()=>Object.values(st().services),id:r=>r.date,
-    pick:r=>({team:(r.team||[]).map(t=>({name:String(t.name||''),role:String(t.role||'')})),songs:(r.songs||[]).map(e=>({id:String(e.id),key:e.key||null})),notes:String(r.notes||''),updated:+r.updated||0}),
+  // Sundays are keyed by their date; added services by date plus a suffix, and they carry their own date.
+  // title and date are only sent when they say something, so Sunday records look the same as before.
+  services:{all:()=>Object.entries(st().services).map(([id,r])=>({...r,_id:id})),id:r=>r._id,
+    pick:r=>({team:(r.team||[]).map(t=>({name:String(t.name||''),role:String(t.role||'')})),songs:(r.songs||[]).map(e=>({id:String(e.id),key:e.key||null})),notes:String(r.notes||''),updated:+r.updated||0,
+      ...(r.title?{title:String(r.title)}:{}),...(r.date&&r.date!==r._id?{date:String(r.date)}:{})}),
     put(id,d){st().services[id]={date:id,...d}},
     del(id){delete st().services[id]}}
 };
@@ -79,13 +82,13 @@ function draw(){
   btn.innerHTML=(user&&user.photoURL?`<img src="${esc(user.photoURL)}" alt="" referrerpolicy="no-referrer">`:ICON)+(s?`<i class="dot ${s}"></i>`:'');
   btn.title=user?`${user.email}: ${txt}`:'Sign in to sync with the team';btn.setAttribute('aria-label',btn.title);
   let h;
-  if(!user)h=`<h3>Team sync</h3><p>Sign in with Google to share songs, tags and Sunday plans with the worship team and keep them the same on every device.</p>
+  if(!user)h=`<h3>Team sync</h3><p>Sign in with Google to share songs, tags and service plans with the worship team and keep them the same on every device.</p>
     ${busy?`<p class="muted">${desk?'Finish signing in in the browser window that opened, then come back here.':'Finish signing in in the Google window.'}</p><button class="b" type="button" data-act="cancel">Cancel</button>`
       :`<button class="b primary" type="button" data-act="in">Sign in with Google</button>`}`;
   else{
     const who=`<p class="who">${user.photoURL?`<img src="${esc(user.photoURL)}" alt="" referrerpolicy="no-referrer">`:''}<span><b>${esc(user.displayName||user.email)}</b>${user.displayName?`<small>${esc(user.email)}</small>`:""}</span></p>`;
     if(role==='none')h=`<h3>Team sync</h3>${who}<p>This Google account isn't on the Belong team list yet. Ask whoever runs the app to add <b>${esc(user.email)}</b>. Until then, songs and plans stay on this device only.</p><button class="b" type="button" data-act="out">Sign out</button>`;
-    else h=`<h3>Team sync</h3>${who}<p><span class="pill">${role==='edit'?'Can edit':role==='view'?'View only':'…'}</span>${admin?' <span class="pill">Admin</span>':''}</p><p class="sync"><i class="dot ${s}"></i>${esc(txt)}</p>${role==='view'?'<p class="muted">You can read every song and Sunday plan. Only editors can change them.</p>':''}<div class="acts">${admin?'<a class="b" href="#users" data-act="users">Manage users</a>':''}<button class="b" type="button" data-act="out">Sign out</button></div>`;}
+    else h=`<h3>Team sync</h3>${who}<p><span class="pill">${role==='edit'?'Can edit':role==='view'?'View only':'…'}</span>${admin?' <span class="pill">Admin</span>':''}</p><p class="sync"><i class="dot ${s}"></i>${esc(txt)}</p>${role==='view'?'<p class="muted">You can read every song and service plan. Only editors can change them.</p>':''}<div class="acts">${admin?'<a class="b" href="#users" data-act="users">Manage users</a>':''}<button class="b" type="button" data-act="out">Sign out</button></div>`;}
   pop.innerHTML=h+(note?`<p class="err">${esc(note)}</p>`:'')}
 const open=on=>{pop.hidden=!on;btn.setAttribute('aria-expanded',on);if(on){note=note||'';draw();pop.querySelector('button')?.focus()}};
 btn.onclick=()=>open(pop.hidden);
@@ -155,7 +158,7 @@ async function send(writes,firstMerge){
     b.commit().catch(e=>{console.warn('Sync write failed',e);
       App.toast(e.code==='permission-denied'?'Not saved to the team library: this account can only view.':'Couldn\'t save to the team library. Try again.')})}
   if(firstMerge){const n=k=>writes.filter(w=>w[0]===k&&w[2]!==undefined).length,s=n('songs'),p=n('services');
-    if(s||p)App.toast(`Shared ${[s&&s+(s===1?' song':' songs'),p&&p+(p===1?' Sunday plan':' Sunday plans')].filter(Boolean).join(' and ')} from this device with the team`)}}
+    if(s||p)App.toast(`Shared ${[s&&s+(s===1?' song':' songs'),p&&p+(p===1?' service plan':' service plans')].filter(Boolean).join(' and ')} from this device with the team`)}}
 
 /* Called by the app after every local change; typing is batched */
 window.BelongSync={changed(){if(role!=='edit'||!merged)return;dirty=true;clearTimeout(timer);timer=setTimeout(merge,700);draw()}};
@@ -191,7 +194,7 @@ function drawUsers(el){
       <input class="inp" id="uname" placeholder="Name (optional)" aria-label="Name">
       <label class="sw"><input type="checkbox" id="uedit"><span></span>Can edit</label>
       <button class="b primary" type="submit">Add</button></div>
-      <p class="muted">They sign in with this Google account. People who can't edit can read every song and Sunday plan.</p>
+      <p class="muted">They sign in with this Google account. People who can't edit can read every song and service plan.</p>
     </form>
     <div class="card ucard"><h3>People <small class="muted" id="ucount"></small></h3><div id="ulist"><p class="muted">Loading…</p></div></div></div>`;
   $('uadd').onsubmit=e=>{e.preventDefault();const em=$('uemail').value.trim().toLowerCase();

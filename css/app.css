@@ -56,7 +56,7 @@ body.pg-song:not(.noside) .grip{display:block}
 .grip:focus-visible::after{background:var(--sage)}
 body.resizing{cursor:col-resize;user-select:none}
 .page{display:none}
-body.pg-home #pg-home,body.pg-songs #pg-songs,body.pg-sundays #pg-sundays,body.pg-day #pg-day,body.pg-song #pg-song,body.pg-users #pg-users{display:block}
+body.pg-home #pg-home,body.pg-songs #pg-songs,body.pg-services #pg-services,body.pg-day #pg-day,body.pg-song #pg-song,body.pg-users #pg-users{display:block}
 #pg-song{display:none;flex-direction:column;min-height:100%}
 body.pg-song #pg-song{display:flex}
 
@@ -160,6 +160,34 @@ h2.sh{font:800 15px/1.2 Archivo,sans-serif;text-transform:uppercase;letter-spaci
 .stat b{font:800 30px/1 Archivo,sans-serif;color:var(--accent)}
 .stat span{display:block;font-weight:700}
 .stat small{color:var(--mute)}
+.sunrow p.sub{font-weight:600;color:var(--ink);-webkit-line-clamp:1;margin-bottom:2px}
+.hero h2 a,.svccard h3 a{color:inherit;text-decoration:none}
+.hero h2 a:hover,.svccard h3 a:hover{color:var(--accent)}
+
+/* services: wide cards, one per row */
+#pg-services .wrap{max-width:1280px}
+.svclist{display:grid;gap:16px}
+.svccard{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:22px;padding:22px 24px;align-items:start;overflow:hidden}
+.svccard::after{content:"";position:absolute;right:-80px;top:-90px;width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--sage) 10%,transparent),transparent 70%);pointer-events:none}
+.svccard .when{font:700 13px Archivo,sans-serif;text-transform:uppercase;letter-spacing:.08em;color:var(--accent)}
+.svccard h3{font:800 clamp(21px,2.6vw,26px)/1.15 Archivo,sans-serif;margin:4px 0 14px;letter-spacing:-.01em}
+.svccard h4{font:700 12px Archivo,sans-serif;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:0 0 6px}
+.scols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:18px 28px}
+.scols p{margin:0}
+.tline{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px}
+.tline b{font-weight:600}.tline span{color:var(--mute);font-size:14px}
+.snote{margin:14px 0 0;color:var(--mute);font-size:14px;white-space:pre-wrap;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.sgo{display:flex;flex-direction:column;gap:8px;align-items:stretch;min-width:150px}
+.sgo .pill{align-self:flex-end;margin-bottom:4px}
+.sgo .b{justify-content:center}
+.addsvc{padding:20px 22px;margin-bottom:16px;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:12px 14px;align-items:end}
+.addsvc h3{grid-column:1/-1;margin:0;font:700 13px Archivo,sans-serif;text-transform:uppercase;letter-spacing:.08em;color:var(--mute)}
+.addsvc label,.sdet label{display:grid;gap:5px;font-weight:600;font-size:14px}
+.addsvc .acts{display:flex;gap:8px}
+.sdet{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:12px 14px;align-items:end}
+.sdet .fixed{height:40px;display:flex;align-items:center;font-weight:400;color:var(--mute)}
+@media(max-width:860px){.svccard{grid-template-columns:auto minmax(0,1fr);gap:16px}.sgo{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;align-items:center;min-width:0}.sgo .pill{order:9;align-self:center;margin:0 0 0 auto}.addsvc,.sdet{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.svccard{grid-template-columns:minmax(0,1fr);padding:18px}.svccard>.cal{display:none}.scols{grid-template-columns:minmax(0,1fr)}.sgo .b{flex:1}}
 
 /* library */
 .libtools{display:grid;gap:12px;margin-bottom:18px;padding:14px}
@@ -173,7 +201,7 @@ h2.sh{font:800 15px/1.2 Archivo,sans-serif;text-transform:uppercase;letter-spaci
 .songcard .tags{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
 .songcard .tags .tag{height:24px;font-size:13px;padding:0 9px}
 
-/* one Sunday */
+/* one service */
 .dhead{display:flex;gap:18px;align-items:center;margin-bottom:22px;flex-wrap:wrap}
 .dhead .t{flex:1}
 .dhead .t small{font:700 13px Archivo,sans-serif;text-transform:uppercase;letter-spacing:.08em;color:var(--accent)}
@@ -308,7 +336,7 @@ body.noside .sidebtn .arr{transform:rotate(180deg);transform-origin:12.25px 10px
 .deskin .card{max-width:420px;padding:30px;text-align:center;display:grid;gap:12px;justify-items:center}
 .deskin h2{margin:0;font:800 22px Archivo,sans-serif}.deskin p{margin:0}
 /* view-only team members: nothing that changes shared songs or plans */
-body.ro #newsong,body.ro #lnew,body.ro label[for=imp],body.ro #edit,body.ro #addtag,body.ro .tagrow .x,body.ro #dedit{display:none!important}
+body.ro #newsong,body.ro #lnew,body.ro label[for=imp],body.ro #edit,body.ro #addtag,body.ro .tagrow .x,body.ro #dedit,body.ro #addsvc,body.ro #ddel{display:none!important}
 @media(max-width:720px){.uform{grid-template-columns:minmax(0,1fr) auto}.urow{grid-template-columns:minmax(0,1fr) auto;gap:8px 14px}.urow .b{grid-column:2}.acctpop{top:58px}}
 
 @media(max-width:860px){
