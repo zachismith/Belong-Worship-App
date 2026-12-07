@@ -5,10 +5,11 @@ Chord charts and lyrics for the Belong Church worship team. It runs in any brows
 ## What it does
 
 - **Three pages**, with tabs in the header (at the bottom on a phone):
-  - **Home**: this Sunday's team and songs, the Sundays coming up, and the library at a glance.
+  - **Home**: the next service's team and songs, the services coming up, and the library at a glance. Clicking a service opens its charts.
   - **Songs**: the song library, searchable by title, author, lyrics or tag, and filterable by tags.
-  - **Sundays**: every upcoming Sunday with who is on worship and what they are playing. Past Sundays that had a plan are kept below.
-- **Sunday plans.** Open a Sunday and choose **Plan this Sunday** to add the worship team (name and role) and pick songs, set their order and the key to play each in, and add notes. **Open charts** shows that Sunday's songs only, in order and in the chosen keys, with a Next button to move through the set. Changing the key while in a Sunday's charts changes it for that Sunday.
+  - **Services**: every upcoming Sunday, plus any service added by hand, as wide cards with who is on worship, what they are playing, and **Go to charts** and **Plan service** buttons. Five show at first; **Show more services** adds more. Past services that had a plan are kept below.
+- **Adding a service.** Editors choose **Add service** on the Services page and give it a title and a date (for example Christmas Eve on December 24). It opens ready to plan, and its title and date can be changed later in the plan, where it can also be deleted. Any Sunday can be given a title too.
+- **Service plans.** Open a service and choose **Plan this service** to add the worship team (name and role) and pick songs, set their order and the key to play each in, and add notes. **Open charts** shows that service's songs only, in order and in the chosen keys, with a Next button to move through the set. Changing the key while in a service's charts changes it for that service.
 - **Tags** on any song (for example Communion, Upbeat, Christmas): add them under the toolbar on a song, then filter the library by one or more tags.
 - **Light and dark mode.** Follows the device until the sun/moon button in the header picks one.
 - Ships with three public-domain hymns as samples.
@@ -20,7 +21,7 @@ Chord charts and lyrics for the Belong Church worship team. It runs in any brows
 - **Editor** with a live preview. Songs are written in [ChordPro](https://www.chordpro.org/) style: `A[G]mazing [G7]grace`. Tempo and time signature have their own fields at the top. It has buttons to insert the chords of the song's key, and converts pasted charts with chord lines above lyric lines.
 - **PDF import**, including SongSelect chord chart PDFs. SongSelect draws its lyrics and chords as shapes rather than text, so `js/pdf-import.js` reads each letter by matching its outline against Arial (`js/glyphs.js`). The key is read from the chart's "Key - C" line, or worked out from the chords when the chart has none. The result opens in the editor to check before saving. Scanned or photographed PDFs have no shapes or text to read and are not supported.
 - **Works offline** after the first visit.
-- **Team sync.** Sign in with Google (the person button in the header) to share songs, tags, people and Sunday plans with the team. Changes show up live on every signed-in device, and changes made offline are sent when the connection is back. Admins choose who can sign in, and who can edit, on the **Users** page.
+- **Team sync.** Sign in with Google (the person button in the header) to share songs, tags, people and service plans with the team. Changes show up live on every signed-in device, and changes made offline are sent when the connection is back. Admins choose who can sign in, and who can edit, on the **Users** page.
 
 ## Sign-in and team sync (Firebase)
 
@@ -106,7 +107,7 @@ The site also runs the browser half of the desktop apps' Google sign-in.
 | `index.html` | Page layout |
 | `css/app.css` | Styles, in Belong sage green (`#89b68d`) |
 | `js/chordpro.js` | Shared ChordPro helpers (section names, chord detection) |
-| `js/app.js` | Pages (Home, Songs, Sundays), Sunday plans, tags, theme, chart rendering, transpose, editor, file import |
+| `js/app.js` | Pages (Home, Songs, Services), service plans, tags, theme, chart rendering, transpose, editor, file import |
 | `js/sync.js` | Google sign-in, Firestore sync, the account panel and the admin Users page |
 | `js/firebase.js` | The Firebase SDK, bundled by `firebase/` (generated: don't edit) |
 | `firestore.rules` | Who can read and write the shared data |

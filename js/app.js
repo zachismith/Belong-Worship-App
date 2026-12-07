@@ -203,8 +203,8 @@ const keyCache=new Map();
 const keyOfSong=s=>{let k=keyCache.get(s.src);if(k===undefined){k=songKey(parse(s.src).meta,s.src);keyCache.set(s.src,k)}return k};
 
 const LS='belong.v1';
-/* Everything lives in one local record. Songs and people carry an id, Sunday plans are keyed by date (YYYY-MM-DD),
-   and each carries an `updated` time. js/sync.js merges songs, people and Sunday plans with Firestore record by record
+/* Everything lives in one local record. Songs and people carry an id; services are keyed by id (see Services below),
+   and each carries an `updated` time. js/sync.js merges songs, people and services with Firestore record by record
    when someone is signed in; this local copy keeps the app working offline. */
 let store={songs:[],prefs:{mode:'ch',num:false,fs:19,cols:false},off:{},services:{},people:[]};
 try{const s=JSON.parse(localStorage.getItem(LS)||'null');if(s&&Array.isArray(s.songs))store=Object.assign(store,s)}catch(e){}
@@ -217,7 +217,7 @@ const persist=()=>{saveLocal();window.BelongSync?.changed()};
 /* View-only team members (signed in, not an editor) can't change shared songs or plans */
 const canEdit=()=>!document.body.classList.contains('ro');
 const now=()=>Date.now();
-let cur=null,editing=null,q='',ftags=[],page='home',day=null,dayEdit=false,weeks=12,pick='';
+let cur=null,editing=null,q='',ftags=[],page='home',day=null,dayEdit=false,shown=5,pick='',adding=false,editNext=null;
 
 /* dates: every Sunday, worked out in the device's own time zone */
 const pad=n=>String(n).padStart(2,'0');
@@ -245,13 +245,31 @@ const setTags=(s,tags)=>{const seen=new Set();s.tags=tags.map(t=>t.trim().replac
 const toggleTag=t=>{ftags=ftags.some(x=>x.toLowerCase()===t.toLowerCase())?ftags.filter(x=>x.toLowerCase()!==t.toLowerCase()):[...ftags,t]};
 const keyLabel=(s,off)=>{const ki=keyOfSong(s);return ki?keyName(mod(ki.r+(off||0)),ki.minor):(songMeta(s).key||'–')};
 
-/* Sunday plans */
+/* Services. Every Sunday is a service, keyed by its date (YYYY-MM-DD), and needs no record until it is planned.
+   Services added by hand are keyed by their date plus a short suffix (YYYY-MM-DD-xxxxxx) and keep their own date
+   and title, so a day can have more than one and the date can change later. A Sunday can be given a title too. */
 const ROLES=['Worship leader','Vocals','Acoustic guitar','Electric guitar','Keys','Bass','Drums','Sound','Slides'];
+const isSun=id=>/^\d{4}-\d\d-\d\d$/.test(id);
 const svc=d=>store.services[d]?structuredClone(store.services[d]):{date:d,team:[],songs:[],notes:''};
-const svcSave=(d,s)=>{s.updated=now();if(!s.team.length&&!s.songs.length&&!(s.notes||'').trim())delete store.services[d];else store.services[d]=s;persist()};
+const svcSave=(d,s)=>{s.updated=now();if(isSun(d)&&!s.title&&!s.team.length&&!s.songs.length&&!(s.notes||'').trim())delete store.services[d];else store.services[d]=s;persist()};
+const svcDate=id=>store.services[id]?.date||id.slice(0,10);
+const svcTitle=id=>(store.services[id]?.title||'').trim();
+/* What a service is called: its title, or for an untitled Sunday its date. svcSub is the date line under a title. */
+const svcName=id=>svcTitle(id)||(isSun(id)?longDate(svcDate(id)):'Service');
+const svcSub=id=>svcTitle(id)||!isSun(id)?longDate(svcDate(id)):'';
+const svcSort=id=>svcDate(id)+(isSun(id)?'0':'1'+id);
+const bySvc=(a,b)=>svcSort(a)<svcSort(b)?-1:svcSort(a)>svcSort(b)?1:0;
+const extras=()=>Object.keys(store.services).filter(k=>!isSun(k));
+/* The next n services, Sundays and added ones together, soonest first */
+const upcoming=n=>[...new Set([...sundays(n),...extras().filter(k=>daysTo(svcDate(k))>=0)])].sort(bySvc).slice(0,n);
+const pastSvcs=()=>Object.keys(store.services).filter(k=>daysTo(svcDate(k))<0).sort(bySvc).reverse();
+/* The service before or after this one: the Sundays either side, and any added service in between */
+const svcNear=(id,by)=>{const dt=svcDate(id),w=fromIso(dt).getDay();
+  const l=[...new Set([...extras(),addDays(dt,-(w||7)),addDays(dt,7-w),id])].sort(bySvc);return l[l.indexOf(id)+by]};
+const newSvcId=date=>date+'-'+Math.random().toString(36).slice(2,8).padEnd(6,'0');
 const setSongs=s=>s.songs.filter(x=>songById(x.id));
 const planned=s=>s.team.some(t=>t.name)||setSongs(s).length>0;
-/* The key a song is played in on a Sunday: the key chosen for that Sunday, or the song's own key */
+/* The key a song is played in at a service: the key chosen for that service, or the song's own key */
 const entryOff=e=>{const s=songById(e.id),ki=s&&keyOfSong(s),k=keyInfo(e.key);return ki&&k?norm(k.r-ki.r):0};
 const entryKey=e=>keyLabel(songById(e.id),entryOff(e));
 const leader=s=>s.team.find(t=>t.name&&/lead/i.test(t.role||''))||s.team.find(t=>t.name);
@@ -259,35 +277,61 @@ const teamHtml=s=>{const t=s.team.filter(x=>x.name);return t.length?`<ul class="
 const setHtml=(d,s,small)=>{const l=setSongs(s);return l.length?`<ol class="setl">${l.map(e=>{const so=songById(e.id),m=songMeta(so);return`<li><a href="#d-${d}/s-${esc(e.id)}">${esc(m.title||'Untitled')}${small||!m.author?'':`<small>${esc(m.author)}</small>`}</a><span class="kc">${esc(entryKey(e))}</span></li>`}).join('')}</ol>`:'<p class="muted">No songs picked yet.</p>'};
 const summary=s=>{const l=leader(s),n=s.team.filter(t=>t.name).length,songs=setSongs(s).map(e=>songMeta(songById(e.id)).title||'Untitled');
   const who=l?`${l.name}${n>1?` + ${n-1} more`:''}`:'';return[who,songs.join(', ')].filter(Boolean).join(' · ')||'Nothing planned yet'};
-const sunCard=d=>{const s=svc(d),n=setSongs(s).length;return`<a class="card sunrow" href="#d-${d}">${cal(d)}<div><h4>${esc(longDate(d))}</h4><p>${esc(summary(s))}</p><div style="margin-top:8px"><span class="pill${planned(s)?'':' no'}">${planned(s)?(n?n+(n===1?' song':' songs'):'Team set'):'Not planned'}</span> <small class="muted">${rel(d)}</small></div></div></a>`};
+/* Where a service's charts open: its first song, or an empty charts page that points to the plan */
+const chartsHref=id=>{const l=setSongs(svc(id));return'#d-'+id+'/'+(l.length?'s-'+esc(l[0].id):'charts')};
+const svcPill=id=>{const s=svc(id),n=setSongs(s).length;return`<span class="pill${planned(s)?'':' no'}">${planned(s)?(n?n+(n===1?' song':' songs'):'Team set'):'Not planned'}</span>`};
+/* A small card on Home: opens the service's charts */
+const sunCard=id=>{const s=svc(id),d=svcDate(id),sub=svcSub(id);return`<a class="card sunrow" href="${chartsHref(id)}">${cal(d)}<div><h4>${esc(svcName(id))}</h4>${sub?`<p class="sub">${esc(sub)}</p>`:''}<p>${esc(summary(s))}</p><div style="margin-top:8px">${svcPill(id)} <small class="muted">${rel(d)}</small></div></div></a>`};
+/* A wide card on the Services page, with the team, the songs, and buttons for the charts and the plan */
+const svcCard=id=>{const s=svc(id),d=svcDate(id),sub=svcSub(id),t=s.team.filter(x=>x.name);
+  return`<article class="card svccard">${cal(d,true)}<div class="sbody">
+    <div class="when">${rel(d)}${sub?' · '+esc(sub):''}</div><h3><a href="${chartsHref(id)}">${esc(svcName(id))}</a></h3>
+    <div class="scols"><div><h4>Worship team</h4>${t.length?`<ul class="tline">${t.map(x=>`<li><b>${esc(x.name)}</b>${x.role?` <span>${esc(x.role)}</span>`:''}</li>`).join('')}</ul>`:'<p class="muted">No one is on the team yet.</p>'}</div>
+      <div><h4>Songs</h4>${setHtml(id,s,true)}</div></div>
+    ${(s.notes||'').trim()?`<p class="snote">${esc(s.notes.trim())}</p>`:''}</div>
+    <div class="sgo">${svcPill(id)}<a class="b primary" href="${chartsHref(id)}">Go to charts</a><a class="b" href="#d-${id}">${canEdit()?'Plan service':'View plan'}</a></div></article>`};
 
 /* pages */
 const T=$('pg-home');
 function drawHome(){
-  const list=sundays(6),d=list[0],s=svc(d),n=daysTo(d),plans=Object.keys(store.services).filter(k=>daysTo(k)>=0).length;
+  const list=upcoming(6),d=list[0],s=svc(d),dt=svcDate(d),n=daysTo(dt),sub=svcSub(d),
+    plans=Object.keys(store.services).filter(k=>daysTo(svcDate(k))>=0&&planned(svc(k))).length;
   T.innerHTML=`<div class="wrap">
-    <div class="ph"><div><h1>Belong Worship</h1><p>Chord charts, songs and Sunday plans for the worship team.</p></div></div>
-    <div class="card hero">${cal(d,true)}<div>
-      <div class="when">${n===0?'Today':'This Sunday · '+rel(d)}</div><h2>${esc(longDate(d))}</h2>
+    <div class="ph"><div><h1>Belong Worship</h1><p>Chord charts, songs and service plans for the worship team.</p></div></div>
+    <div class="card hero">${cal(dt,true)}<div>
+      <div class="when">${n===0?'Today':'Next service · '+rel(dt)}${sub?' · '+esc(sub):''}</div><h2><a href="${chartsHref(d)}">${esc(svcName(d))}</a></h2>
       <div class="cols2"><div><h3>Worship team</h3>${teamHtml(s)}</div><div><h3>Songs</h3>${setHtml(d,s,true)}</div></div>
-      <div class="go">${setSongs(s).length?`<a class="b primary" href="#d-${d}/s-${esc(setSongs(s)[0].id)}">Open charts</a>`:''}<a class="b${setSongs(s).length?'':' primary'}" href="#d-${d}">${planned(s)?'View plan':'Plan this Sunday'}</a></div>
+      <div class="go">${setSongs(s).length?`<a class="b primary" href="${chartsHref(d)}">Open charts</a>`:''}<a class="b${setSongs(s).length?'':' primary'}" href="#d-${d}">${planned(s)||!canEdit()?'View plan':'Plan this service'}</a></div>
     </div></div>
     <h2 class="sh">Coming up</h2>
     <div class="grid">${list.slice(1).map(sunCard).join('')}</div>
     <h2 class="sh">At a glance</h2>
     <div class="grid">
       <a class="card stat" href="#songs"><b>${store.songs.length}</b><div><span>Songs in the library</span><small>${allTags().length} tags · search and filter</small></div></a>
-      <a class="card stat" href="#sundays"><b>${plans}</b><div><span>Sundays planned ahead</span><small>See every upcoming Sunday</small></div></a>
+      <a class="card stat" href="#services"><b>${plans}</b><div><span>Services planned ahead</span><small>See every upcoming service</small></div></a>
     </div></div>`}
 
-function drawSundays(){
-  const up=sundays(weeks),past=Object.keys(store.services).filter(k=>daysTo(k)<0).sort().reverse();
-  $('pg-sundays').innerHTML=`<div class="wrap">
-    <div class="ph"><div><h1>Sundays</h1><p>Who is on worship and what they are playing, every Sunday.</p></div></div>
-    <div class="grid">${up.map(sunCard).join('')}</div>
-    <p style="text-align:center;margin-top:18px"><button class="b" type="button" id="more">Show more Sundays</button></p>
-    ${past.length?`<details><summary class="sh" style="cursor:pointer">Past Sundays (${past.length})</summary><div class="grid">${past.map(sunCard).join('')}</div></details>`:''}</div>`;
-  $('more').onclick=()=>{weeks+=12;drawSundays()}}
+function drawServices(){
+  const up=upcoming(shown),past=pastSvcs(),nx=upcoming(1)[0];
+  $('pg-services').innerHTML=`<div class="wrap">
+    <div class="ph"><div><h1>Services</h1><p>Who is on worship and what they are playing, every Sunday and every service you add.</p></div>${adding?'':'<div class="acts"><button class="b primary" type="button" id="addsvc">Add service</button></div>'}</div>
+    ${adding?`<form class="card addsvc" id="svcform"><h3>Add a service</h3>
+      <label>Title<input class="inp" id="nstitle" placeholder="Christmas Eve, Good Friday, Night of Worship" maxlength="120" autocomplete="off" required></label>
+      <label>Date<input class="inp" id="nsdate" type="date" value="${nx?svcDate(nx):''}" required></label>
+      <div class="acts"><button class="b" type="button" id="nscancel">Cancel</button><button class="b primary" type="submit">Add service</button></div></form>`:''}
+    <div class="svclist">${up.map(svcCard).join('')}</div>
+    <p style="text-align:center;margin-top:18px"><button class="b" type="button" id="more">Show more services</button></p>
+    ${past.length?`<details><summary class="sh" style="cursor:pointer">Past services (${past.length})</summary><div class="svclist">${past.map(svcCard).join('')}</div></details>`:''}</div>`;
+  if(adding)$('nstitle').focus()}
+$('pg-services').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.id==='more'){shown+=5;const y=$('main').scrollTop;drawServices();$('main').scrollTop=y}
+  else if(b.id==='addsvc'){adding=true;drawServices()}
+  else if(b.id==='nscancel'){adding=false;drawServices()}});
+$('pg-services').addEventListener('submit',e=>{e.preventDefault();
+  const title=$('nstitle').value.trim().replace(/\s+/g,' '),date=$('nsdate').value;
+  if(!title||!/^\d{4}-\d\d-\d\d$/.test(date))return;
+  const id=newSvcId(date);store.services[id]={date,title,team:[],songs:[],notes:'',updated:now()};persist();
+  adding=false;editNext=id;location.hash='#d-'+id;toast('Service added')});
 
 function drawLib(){
   $('pg-songs').innerHTML=`<div class="wrap">
@@ -307,36 +351,43 @@ function drawLibGrid(){
 $('pg-songs').addEventListener('click',e=>{const b=e.target.closest('button[data-tag],button[data-clear]');if(!b)return;if(b.dataset.clear)ftags=[];else toggleTag(b.dataset.tag);drawLibGrid()});
 
 function drawDay(){
-  const d=day,s=svc(d),ed=dayEdit;
-  let team,songs,notes;
+  const d=day,s=svc(d),ed=dayEdit,dt=svcDate(d),sub=svcSub(d),pv=svcNear(d,-1),nx=svcNear(d,1);
+  let team,songs,notes,details='';
   if(!ed){
-    team=teamHtml(s);songs=setHtml(d,s)+(setSongs(s).length?`<p style="margin:14px 0 0"><a class="b primary" href="#d-${d}/s-${esc(setSongs(s)[0].id)}">Open charts</a></p>`:'');
+    team=teamHtml(s);songs=setHtml(d,s)+(setSongs(s).length?`<p style="margin:14px 0 0"><a class="b primary" href="${chartsHref(d)}">Open charts</a></p>`:'');
     notes=(s.notes||'').trim()?`<div class="card dcard full"><h3>Notes</h3><p class="notes">${esc(s.notes)}</p></div>`:''}
   else{
     const ppl=new Set(store.people.map(p=>p.name));for(const v of Object.values(store.services))for(const t of v.team)if(t.name)ppl.add(t.name);
     $('dl-people').innerHTML=[...ppl].sort().map(n=>`<option value="${esc(n)}">`).join('');
     $('dl-roles').innerHTML=ROLES.map(n=>`<option value="${esc(n)}">`).join('');
+    details=`<div class="card dcard full"><h3>Service</h3><div class="sdet">
+      <label>Title<input class="inp" id="dtitle" value="${esc(s.title||'')}" placeholder="${isSun(d)?'Sunday service':'Service'}" maxlength="120" autocomplete="off"></label>
+      ${isSun(d)?`<label>Date<span class="fixed">${esc(longDate(d))}</span></label>`:`<label>Date<input class="inp" id="ddate" type="date" value="${esc(svcDate(d))}" required></label>`}
+      ${isSun(d)?'':`<button class="b danger" type="button" id="ddel">${svcDelArm?'Tap again to delete':'Delete service'}</button>`}</div></div>`;
     team=s.team.map((t,i)=>`<div class="erow"><input class="inp" list="dl-people" data-i="${i}" data-f="name" value="${esc(t.name||'')}" placeholder="Name" aria-label="Name"><input class="inp" list="dl-roles" data-i="${i}" data-f="role" value="${esc(t.role||'')}" placeholder="Role" aria-label="Role"><button class="b" type="button" data-rmt="${i}" aria-label="Remove">×</button></div>`).join('')
       +`<button class="b" type="button" id="addp">+ Add person</button>`;
     const l=setSongs(s);
     songs=(l.length?l.map((e,i)=>{const so=songById(e.id),ki=keyOfSong(so),off=entryOff(e);
-      const sel=ki?`<select class="b" data-key="${i}" aria-label="Key for this Sunday">${Array.from({length:12},(_,k)=>`<option value="${keyName(k,ki.minor)}" ${mod(ki.r+off)===k?'selected':''}>${keyName(k,ki.minor)}${k===ki.r?' (orig)':''}</option>`).join('')}</select>`:`<span class="kc">${esc(entryKey(e))}</span>`;
+      const sel=ki?`<select class="b" data-key="${i}" aria-label="Key for this service">${Array.from({length:12},(_,k)=>`<option value="${keyName(k,ki.minor)}" ${mod(ki.r+off)===k?'selected':''}>${keyName(k,ki.minor)}${k===ki.r?' (orig)':''}</option>`).join('')}</select>`:`<span class="kc">${esc(entryKey(e))}</span>`;
       return`<div class="srow"><em>${i+1}</em><b>${esc(songMeta(so).title||'Untitled')}</b>${sel}<button class="b up" type="button" data-mv="${i}" data-by="-1" aria-label="Move up" ${i?'':'disabled'}>↑</button><button class="b up" type="button" data-mv="${i}" data-by="1" aria-label="Move down" ${i<l.length-1?'':'disabled'}>↓</button><button class="b" type="button" data-rms="${i}" aria-label="Remove">×</button></div>`}).join(''):'<p class="muted">No songs picked yet. Add them below.</p>')
       +`<div class="picker"><input class="inp" id="pickq" type="search" placeholder="Find a song to add" value="${esc(pick)}" aria-label="Find a song to add"><div class="picks" id="picks"></div></div>`;
     notes=`<div class="card dcard full"><h3>Notes</h3><textarea class="inp" id="dnotes" placeholder="Theme, sermon series, run order, anything the team should know">${esc(s.notes||'')}</textarea></div>`}
   $('pg-day').innerHTML=`<div class="wrap">
-    <div class="dhead">${cal(d,true)}<div class="t"><small>${rel(d)}</small><h1>${esc(longDate(d))}</h1></div>
-      <div class="acts"><a class="b" href="#d-${addDays(d,-7)}" aria-label="Previous Sunday">‹</a><a class="b" href="#d-${addDays(d,7)}" aria-label="Next Sunday">›</a><button class="b primary" type="button" id="dedit">${ed?'Done':planned(s)?'Edit plan':'Plan this Sunday'}</button></div></div>
-    <div class="dgrid"><div class="card dcard"><h3>Worship team</h3>${team}</div><div class="card dcard"><h3>Songs</h3>${songs}</div>${notes}</div></div>`;
+    <div class="dhead">${cal(dt,true)}<div class="t"><small>${rel(dt)}${sub?' · '+esc(sub):''}</small><h1>${esc(svcName(d))}</h1></div>
+      <div class="acts"><a class="b" href="#d-${pv}" aria-label="Previous service">‹</a><a class="b" href="#d-${nx}" aria-label="Next service">›</a>${ed?'':`<a class="b" href="${chartsHref(d)}">Go to charts</a>`}<button class="b primary" type="button" id="dedit">${ed?'Done':planned(s)?'Edit plan':'Plan this service'}</button></div></div>
+    <div class="dgrid">${details}<div class="card dcard"><h3>Worship team</h3>${team}</div><div class="card dcard"><h3>Songs</h3>${songs}</div>${notes}</div></div>`;
   if(ed)drawPicks()}
 function drawPicks(){
   const s=svc(day),inSet=new Set(s.songs.map(x=>x.id)),p=pick.toLowerCase();
   const rows=store.songs.filter(z=>{if(!p)return true;const m=songMeta(z);return((m.title||'')+' '+(m.author||'')+' '+(z.tags||[]).join(' ')).toLowerCase().includes(p)}).sort(byTitle);
   $('picks').innerHTML=rows.map(z=>{const m=songMeta(z);return`<button type="button" data-add="${esc(z.id)}" ${inSet.has(z.id)?'disabled':''}><span><b>${esc(m.title||'Untitled')}</b> <small>${esc(m.author||'')}</small></span><small>${inSet.has(z.id)?'Added':esc(keyLabel(z))}</small></button>`}).join('')||'<p class="muted">No songs match.</p>'}
-const dayEl=$('pg-day');
+const dayEl=$('pg-day');let svcDelArm=false;
 const upd=f=>{const s=svc(day);f(s);svcSave(day,s)};
 dayEl.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;const D=b.dataset;
-  if(b.id==='dedit'){if(dayEdit){upd(s=>{s.team=s.team.filter(t=>(t.name||'').trim());s.songs=setSongs(s)});
+  if(b.id==='ddel'){if(!svcDelArm){svcDelArm=true;drawDay();return}
+    delete store.services[day];persist();svcDelArm=false;dayEdit=false;toast('Service deleted');location.hash='#services';return}
+  svcDelArm=false;
+  if(b.id==='dedit'){if(dayEdit){upd(s=>{s.team=s.team.filter(t=>(t.name||'').trim());s.songs=setSongs(s);s.title=(s.title||'').trim().replace(/\s+/g,' ');if(!s.title)delete s.title});
       const s=svc(day);for(const t of s.team)if(!store.people.some(p=>p.name.toLowerCase()===t.name.toLowerCase()))store.people.push({id:'p'+now().toString(36)+Math.random().toString(36).slice(2,6),name:t.name,updated:now()});persist();toast('Plan saved')}
     dayEdit=!dayEdit;pick='';drawDay();return}
   if(b.id==='addp'){upd(s=>s.team.push({name:'',role:s.team.length?'':'Worship leader'}));drawDay();const ins=dayEl.querySelectorAll('[data-f=name]');ins[ins.length-1]?.focus();return}
@@ -347,15 +398,19 @@ dayEl.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.d
 dayEl.addEventListener('input',e=>{const t=e.target;
   if(t.dataset.f){upd(s=>{if(s.team[+t.dataset.i])s.team[+t.dataset.i][t.dataset.f]=t.value});return}
   if(t.id==='dnotes'){upd(s=>{s.notes=t.value});return}
+  if(t.id==='dtitle'){upd(s=>{s.title=t.value});return}
   if(t.id==='pickq'){pick=t.value.trim();drawPicks()}});
-dayEl.addEventListener('change',e=>{const t=e.target;if(t.dataset.key==null)return;
+dayEl.addEventListener('change',e=>{const t=e.target;
+  if(t.id==='ddate'){if(/^\d{4}-\d\d-\d\d$/.test(t.value)){upd(s=>{s.date=t.value});drawDay()}return}
+  if(t.id==='dtitle'){drawDay();return}
+  if(t.dataset.key==null)return;
   upd(s=>{s.songs=setSongs(s);const en=s.songs[+t.dataset.key],ki=keyOfSong(songById(en.id));en.key=ki&&mod(keyInfo(t.value).r-ki.r)===0?null:t.value})});
 
-/* song list beside the chart: the whole library, or only one Sunday's songs */
+/* song list beside the chart: the whole library, or only one service's songs */
 function drawList(){
   if(day){const s=svc(day),l=setSongs(s);
-    $('sidehead').innerHTML=`<a href="#d-${day}">‹ Back to the plan</a><h2>${esc(longDate(day))}</h2><p>${esc(summary({...s,songs:[]}))}</p>`;
-    $('list').innerHTML=l.length?l.map((e,i)=>`<li><a href="#d-${day}/s-${esc(e.id)}" aria-current="${e.id===cur}"><em>${i+1}</em><b>${esc(songMeta(songById(e.id)).title||'Untitled')}</b><small>${esc(songMeta(songById(e.id)).author||'')}</small><i>${esc(entryKey(e))}</i></a></li>`).join(''):'<li class="empty">No songs for this Sunday.</li>';
+    $('sidehead').innerHTML=`<a href="#d-${day}">‹ Back to the plan</a><h2>${esc(svcName(day))}</h2>${svcSub(day)?`<p>${esc(svcSub(day))}</p>`:''}<p>${esc(summary({...s,songs:[]}))}</p>`;
+    $('list').innerHTML=l.length?l.map((e,i)=>`<li><a href="#d-${day}/s-${esc(e.id)}" aria-current="${e.id===cur}"><em>${i+1}</em><b>${esc(songMeta(songById(e.id)).title||'Untitled')}</b><small>${esc(songMeta(songById(e.id)).author||'')}</small><i>${esc(entryKey(e))}</i></a></li>`).join(''):'<li class="empty">No songs for this service yet.</li>';
     return}
   $('sidehead').innerHTML='';
   const rows=store.songs.filter(matches).sort(byTitle);
@@ -371,18 +426,20 @@ const viewOff={};
 const curOff=()=>{const e=curEntry();return e?norm(entryOff(e)+(canEdit()?0:viewOff[day+'/'+cur]||0)):(store.off[cur]||0)};
 function drawSong(){
   const s=songById(cur);
-  if(!s){$('view').innerHTML='<article class="sheet"><p>Pick a song from the list, or create a new one.</p></article>';$('tagrow').innerHTML='';return}
+  if(!s){$('view').innerHTML=day?`<article class="sheet"><p>No songs have been picked for ${esc(svcName(day))} yet.</p><p><a class="b primary" href="#d-${day}">${canEdit()?'Plan service':'View plan'}</a></p></article>`
+      :'<article class="sheet"><p>Pick a song from the list, or create a new one.</p></article>';
+    $('tagrow').innerHTML='';$('back').href=day?'#d-'+day:'#songs';$('back').textContent=day?'‹ Service':'‹ Songs';return}
   const p=store.prefs,off=curOff(),m=songMeta(s),ki=keyOfSong(s);
   document.documentElement.style.setProperty('--fs',p.fs+'px');
   let nav='';
   if(day){const l=setSongs(svc(day)),i=l.findIndex(e=>e.id===cur),a=l[i-1],b=l[i+1],t=e=>esc(songMeta(songById(e.id)).title||'Untitled');
-    nav=`<nav class="nextsong" aria-label="Sunday songs">${a?`<a class="b" href="#d-${day}/s-${esc(a.id)}">‹ ${t(a)}</a>`:'<span></span>'}${b?`<a class="b primary" href="#d-${day}/s-${esc(b.id)}">Next: ${t(b)} ›</a>`:''}</nav>`}
+    nav=`<nav class="nextsong" aria-label="Service songs">${a?`<a class="b" href="#d-${day}/s-${esc(a.id)}">‹ ${t(a)}</a>`:'<span></span>'}${b?`<a class="b primary" href="#d-${day}/s-${esc(b.id)}">Next: ${t(b)} ›</a>`:''}</nav>`}
   $('view').innerHTML=render(s.src,{off,mode:p.mode,num:p.num,cols:p.cols})+nav;
   $('key').innerHTML=ki?Array.from({length:12},(_,i)=>{const sh=norm(i-ki.r);return`<option value="${sh}" ${sh===norm(off)?'selected':''}>${keyName(i,ki.minor)}</option>`}).join(''):'<option>No key</option>';
   for(const id of['dn','up','key','num'])$(id).disabled=!ki;
   $('m-ch').setAttribute('aria-pressed',p.mode!=='ly');$('m-ly').setAttribute('aria-pressed',p.mode==='ly');
   $('num').setAttribute('aria-pressed',!!p.num);$('cols').setAttribute('aria-pressed',!!p.cols);
-  $('back').href=day?'#d-'+day:'#songs';$('back').textContent=day?'‹ Sunday':'‹ Songs';
+  $('back').href=day?'#d-'+day:'#songs';$('back').textContent=day?'‹ Service':'‹ Songs';
   drawTagRow();
   document.title=(m.title||'Untitled')+' · Belong'}
 function drawTagRow(adding){
@@ -409,27 +466,30 @@ $('theme').onclick=()=>{store.prefs.theme=isDark()?'light':'dark';persist();draw
 mq.addEventListener?.('change',drawTheme);
 drawTheme();
 
-const PAGES=['home','songs','sundays','day','song','users'];
+const PAGES=['home','songs','services','day','song','users'];
+const SVCID='(\\d{4}-\\d\\d-\\d\\d(?:-[a-z0-9]+)?)',RX_SONG=new RegExp('^d-'+SVCID+'/s-(.+)$'),RX_CH=new RegExp('^d-'+SVCID+'/charts$'),RX_DAY=new RegExp('^d-'+SVCID+'$');
 function route(){
   const h=decodeURIComponent(location.hash.slice(1)),prevDay=day;let m;day=null;
-  if((m=/^d-(\d{4}-\d\d-\d\d)\/s-(.+)$/.exec(h))&&songById(m[2])){page='song';day=m[1];cur=m[2]}
-  else if((m=/^d-(\d{4}-\d\d-\d\d)$/.exec(h))&&!isNaN(fromIso(m[1]))){page='day';day=m[1];if(day!==prevDay){dayEdit=false;pick=''}}
+  if((m=RX_SONG.exec(h))&&songById(m[2])){page='song';day=m[1];cur=m[2]}
+  else if((m=RX_CH.exec(h))&&!isNaN(fromIso(m[1]))){page='song';day=m[1];cur=setSongs(svc(day))[0]?.id||null}
+  else if((m=RX_DAY.exec(h))&&!isNaN(fromIso(m[1]))&&(isSun(m[1])||store.services[m[1]])){page='day';day=m[1];if(day!==prevDay){dayEdit=editNext===day;pick='';svcDelArm=false}editNext=null}
   else if(h.startsWith('s-')&&songById(h.slice(2))){page='song';cur=h.slice(2)}
   else if(h==='songs')page='songs';
-  else if(h==='sundays')page='sundays';
+  else if(h==='services'||h==='sundays'){page='services';if(h==='sundays')history.replaceState(null,'','#services')}
   else if(h==='users')page='users';
   else page='home';
   const B=document.body.classList;for(const p of PAGES)B.toggle('pg-'+p,p===page);B.toggle('inday',page==='song'&&!!day);
-  const tab=page==='song'?(day?'sundays':'songs'):page==='day'?'sundays':page;
+  if(page!=='services')adding=false;
+  const tab=page==='song'?(day?'services':'songs'):page==='day'?'services':page;
   for(const a of document.querySelectorAll('.tabs a'))if(a.dataset.pg===tab)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
   draw();$('main').scrollTop=0}
 function draw(){
   if(page==='home'){drawHome();document.title='Belong Worship'}
   else if(page==='songs'){drawLib();document.title='Song library · Belong'}
-  else if(page==='sundays'){drawSundays();document.title='Sundays · Belong'}
-  else if(page==='day'){drawDay();document.title=longDate(day)+' · Belong'}
+  else if(page==='services'){drawServices();document.title='Services · Belong'}
+  else if(page==='day'){if(!isSun(day)&&!store.services[day]){location.hash='#services';return}drawDay();document.title=svcName(day)+' · Belong'}
   else if(page==='users'){if(window.BelongSync?.drawUsers)BelongSync.drawUsers($('pg-users'));else $('pg-users').innerHTML='<div class="wrap"><div class="ph"><div><h1>Users</h1><p>Sign-in is not available here.</p></div></div></div>';document.title='Users · Belong'}
-  else{drawList();drawSong()}}
+  else{if(day&&!cur&&RX_CH.test(decodeURIComponent(location.hash.slice(1))))cur=setSongs(svc(day))[0]?.id||null;drawList();drawSong()}}
 /* Redraw after synced changes arrive, without losing the reader's place. While someone is typing on the page,
    wait until they leave the field so their cursor isn't thrown out. */
 let redrawLater=false;
@@ -438,12 +498,12 @@ function refresh(){
   if(typing()){redrawLater=true;return}
   redrawLater=false;
   // A link to a song that hadn't arrived yet (a fresh device still loading the team library) opens once it does
-  if(page!=='song'&&/^#(d-[\d-]+\/)?s-/.test(location.hash)){const h=decodeURIComponent(location.hash);if(songById(h.slice(h.indexOf('s-')+2))){route();return}}
+  if(page!=='song'&&/^#(d-[\w-]+\/)?s-/.test(location.hash)){const h=decodeURIComponent(location.hash);if(songById(h.slice(h.indexOf('s-')+2))){route();return}}
   const y=$('main').scrollTop;draw();$('main').scrollTop=y}
 $('main').addEventListener('focusout',()=>setTimeout(()=>{if(redrawLater&&!typing())refresh()},0));
 
 const toast=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('on'),1800)};
-/* In a Sunday's charts, changing the key sets the key for that Sunday; otherwise it is this device's own transpose */
+/* In a service's charts, changing the key sets the key for that service; otherwise it is this device's own transpose */
 const setOff=v=>{const e=curEntry();
   if(e&&!canEdit())viewOff[day+'/'+cur]=norm(v-entryOff(e));
   else if(e){const ki=keyOfSong(songById(cur));upd(s=>{const x=s.songs.find(z=>z.id===cur);x.key=ki&&norm(v)?keyName(mod(ki.r+v),ki.minor):null})}
