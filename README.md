@@ -4,7 +4,14 @@ Chord charts and lyrics for the Belong Church worship team. It runs in any brows
 
 ## What it does
 
-- **Song library** with search. Ships with three public-domain hymns as samples.
+- **Three pages**, with tabs in the header (at the bottom on a phone):
+  - **Home**: this Sunday's team and songs, the Sundays coming up, and the library at a glance.
+  - **Songs**: the song library, searchable by title, author, lyrics or tag, and filterable by tags.
+  - **Sundays**: every upcoming Sunday with who is on worship and what they are playing. Past Sundays that had a plan are kept below.
+- **Sunday plans.** Open a Sunday and choose **Plan this Sunday** to add the worship team (name and role) and pick songs, set their order and the key to play each in, and add notes. **Open charts** shows that Sunday's songs only, in order and in the chosen keys, with a Next button to move through the set. Changing the key while in a Sunday's charts changes it for that Sunday.
+- **Tags** on any song (for example Communion, Upbeat, Christmas): add them under the toolbar on a song, then filter the library by one or more tags.
+- **Light and dark mode.** Follows the device until the sun/moon button in the header picks one.
+- Ships with three public-domain hymns as samples.
 - **Chord charts** laid out like a lead sheet: title, key, tempo and time, section labels (Verse, Chorus, Bridge), and chords set over the syllable they land on.
 - **Lyrics only** view, for singers and slides.
 - **Transpose** to any key, **Nashville numbers**, text size, and a two-column layout on wide screens. A song with no `{key}` gets its key worked out from its chords, so transposing and numbers still work. The editor's **Key** menu moves a whole song to a new key for good.
@@ -13,7 +20,7 @@ Chord charts and lyrics for the Belong Church worship team. It runs in any brows
 - **PDF import**, including SongSelect chord chart PDFs. SongSelect draws its lyrics and chords as shapes rather than text, so `js/pdf-import.js` reads each letter by matching its outline against Arial (`js/glyphs.js`). The key is read from the chart's "Key - C" line, or worked out from the chords when the chart has none. The result opens in the editor to check before saving. Scanned or photographed PDFs have no shapes or text to read and are not supported.
 - **Works offline** after the first visit.
 
-Songs are saved in the browser's local storage, on that device only. Syncing between devices needs a backend (see Next steps).
+Songs, tags and Sunday plans are saved in the browser's local storage, on that device only. Syncing between devices needs a backend (see Next steps). The data is laid out for that: songs and people have ids, Sunday plans are keyed by date (`YYYY-MM-DD`), and every record carries an `updated` time so a backend such as Firebase can merge changes record by record.
 
 ## Run it
 
@@ -60,7 +67,7 @@ The site only hosts the app. Songs still live in each browser's local storage un
 | `index.html` | Page layout |
 | `css/app.css` | Styles, in Belong sage green (`#89b68d`) |
 | `js/chordpro.js` | Shared ChordPro helpers (section names, chord detection) |
-| `js/app.js` | Library, chart rendering, transpose, editor, file import |
+| `js/app.js` | Pages (Home, Songs, Sundays), Sunday plans, tags, theme, chart rendering, transpose, editor, file import |
 | `js/pdf-import.js` | PDF to ChordPro conversion |
 | `js/glyphs.js` | Sampled Arial letter outlines for reading SongSelect PDFs |
 | `sw.js`, `manifest.webmanifest` | Offline cache and install settings |
@@ -72,7 +79,6 @@ The site only hosts the app. Songs still live in each browser's local storage un
 ## Next steps
 
 - Shared song library and sign-in (for example Supabase or Firebase) so the team sees the same songs on every device.
-- Set lists for a Sunday, with per-song keys.
 - App Store and Play Store builds by wrapping this app with Capacitor.
 
 Copyrighted songs (including SongSelect downloads) should stay out of this repository. Use them through the app under your church's CCLI license.

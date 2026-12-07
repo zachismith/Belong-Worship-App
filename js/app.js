@@ -145,13 +145,6 @@ Outro
 
 {copyright: Public domain}`];
 
-const LS='belong.v1';
-let store={songs:[],prefs:{mode:'ch',num:false,fs:19,cols:false},off:{}};
-try{const s=JSON.parse(localStorage.getItem(LS)||'null');if(s&&Array.isArray(s.songs))store=Object.assign(store,s)}catch(e){}
-if(!store.songs.length)store.songs=SEED.map((src,i)=>({id:['amazing-grace','blessed-assurance','be-thou-my-vision'][i],src}));
-const persist=()=>{try{localStorage.setItem(LS,JSON.stringify(store))}catch(e){}};
-let cur=null,editing=null,q='';
-
 function parse(src){
   const meta={},secs=[];let s=null;
   const sec=l=>{s={label:l,lines:[]};secs.push(s)};
@@ -204,40 +197,240 @@ function render(src,o){
     <div class="body">${body||'<p class="ln" style="color:var(--mute)">Nothing here yet. Add lyrics with chords in [brackets].</p>'}</div>
     ${meta.copyright||meta.ccli?`<p class="copy">${esc(meta.copyright||'')}${meta.ccli?' · CCLI '+esc(meta.ccli):''}</p>`:''}</article>`}
 
+
 const songMeta=s=>parse(s.src).meta;
 const keyCache=new Map();
 const keyOfSong=s=>{let k=keyCache.get(s.src);if(k===undefined){k=songKey(parse(s.src).meta,s.src);keyCache.set(s.src,k)}return k};
-function drawList(){
-  const rows=store.songs.map(s=>({s,m:songMeta(s)})).filter(r=>!q||((r.m.title||'')+' '+(r.m.author||'')+' '+r.s.src).toLowerCase().includes(q))
-    .sort((a,b)=>(a.m.title||'').localeCompare(b.m.title||''));
-  $('list').innerHTML=rows.length?rows.map(({s,m})=>{const ki=keyOfSong(s),k=ki?keyName(mod(ki.r+(store.off[s.id]||0)),ki.minor):(m.key||'–');
-    return`<li><a href="#s-${esc(s.id)}" aria-current="${s.id===cur}"><b>${esc(m.title||'Untitled')}</b><small>${esc(m.author||'No author')}</small><i>${esc(k)}</i></a></li>`}).join('')
-    :`<li class="empty">${q?'No songs match.':'No songs yet. Tap New to write one.'}</li>`;
-  $('count').textContent=store.songs.length+(store.songs.length===1?' song':' songs')}
 
+const LS='belong.v1';
+/* Everything lives in one local record. Songs and people carry an id, Sunday plans are keyed by date (YYYY-MM-DD),
+   and each carries an `updated` time, so a sync backend (for example Firebase) can later merge them record by record. */
+let store={songs:[],prefs:{mode:'ch',num:false,fs:19,cols:false},off:{},services:{},people:[]};
+try{const s=JSON.parse(localStorage.getItem(LS)||'null');if(s&&Array.isArray(s.songs))store=Object.assign(store,s)}catch(e){}
+store.services=store.services||{};store.people=store.people||[];
+if(!store.songs.length)store.songs=SEED.map((src,i)=>({id:['amazing-grace','blessed-assurance','be-thou-my-vision'][i],src}));
+const SEEDTAGS={'amazing-grace':['Hymn','Grace'],'blessed-assurance':['Hymn','Joy'],'be-thou-my-vision':['Hymn','Devotion']};
+for(const s of store.songs)if(!Array.isArray(s.tags))s.tags=SEEDTAGS[s.id]?[...SEEDTAGS[s.id]]:[];
+const persist=()=>{try{localStorage.setItem(LS,JSON.stringify(store))}catch(e){}};
+const now=()=>Date.now();
+let cur=null,editing=null,q='',ftags=[],page='home',day=null,dayEdit=false,weeks=12,pick='';
+
+/* dates: every Sunday, worked out in the device's own time zone */
+const pad=n=>String(n).padStart(2,'0');
+const iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const fromIso=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const today=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
+const addDays=(s,n)=>{const d=fromIso(s);d.setDate(d.getDate()+n);return iso(d)};
+const sundays=n=>{const d=today();d.setDate(d.getDate()+(7-d.getDay())%7);const f=iso(d);return Array.from({length:n},(_,i)=>addDays(f,7*i))};
+const daysTo=s=>Math.round((fromIso(s)-today())/864e5);
+const longDate=s=>{const d=fromIso(s);return d.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',...(d.getFullYear()!==new Date().getFullYear()?{year:'numeric'}:{})})};
+const shortDate=s=>fromIso(s).toLocaleDateString(undefined,{month:'short',day:'numeric'});
+const rel=s=>{const n=daysTo(s);if(n===0)return'Today';if(n===1)return'Tomorrow';if(n===-1)return'Yesterday';
+  const w=Math.abs(n)%7===0&&Math.abs(n)>=7?Math.abs(n)/7:0,u=w?(w===1?'1 week':w+' weeks'):Math.abs(n)+' days';return n>0?'In '+u:u+' ago'};
+const cal=(s,big)=>{const d=fromIso(s);return`<div class="cal${big?' big':''}" aria-hidden="true"><small>${d.toLocaleDateString(undefined,{month:'short'})}</small><b>${d.getDate()}</b></div>`};
+
+/* songs, tags and search */
+const songById=id=>store.songs.find(z=>z.id===id);
+const norm=v=>((v%12)+18)%12-6;
+const byTitle=(a,b)=>(songMeta(a).title||'').localeCompare(songMeta(b).title||'');
+const allTags=()=>{const m=new Map();for(const s of store.songs)for(const t of s.tags||[])if(!m.has(t.toLowerCase()))m.set(t.toLowerCase(),t);return[...m.values()].sort((a,b)=>a.localeCompare(b))};
+const hasTag=(s,t)=>(s.tags||[]).some(x=>x.toLowerCase()===t.toLowerCase());
+const matches=s=>{if(ftags.some(t=>!hasTag(s,t)))return false;if(!q)return true;const m=songMeta(s);
+  return((m.title||'')+' '+(m.author||'')+' '+(s.tags||[]).join(' ')+' '+s.src).toLowerCase().includes(q)};
+const setTags=(s,tags)=>{const seen=new Set();s.tags=tags.map(t=>t.trim().replace(/\s+/g,' ')).filter(t=>t&&!seen.has(t.toLowerCase())&&seen.add(t.toLowerCase()));s.updated=now();persist()};
+const toggleTag=t=>{ftags=ftags.some(x=>x.toLowerCase()===t.toLowerCase())?ftags.filter(x=>x.toLowerCase()!==t.toLowerCase()):[...ftags,t]};
+const keyLabel=(s,off)=>{const ki=keyOfSong(s);return ki?keyName(mod(ki.r+(off||0)),ki.minor):(songMeta(s).key||'–')};
+
+/* Sunday plans */
+const ROLES=['Worship leader','Vocals','Acoustic guitar','Electric guitar','Keys','Bass','Drums','Sound','Slides'];
+const svc=d=>store.services[d]?structuredClone(store.services[d]):{date:d,team:[],songs:[],notes:''};
+const svcSave=(d,s)=>{s.updated=now();if(!s.team.length&&!s.songs.length&&!(s.notes||'').trim())delete store.services[d];else store.services[d]=s;persist()};
+const setSongs=s=>s.songs.filter(x=>songById(x.id));
+const planned=s=>s.team.some(t=>t.name)||setSongs(s).length>0;
+/* The key a song is played in on a Sunday: the key chosen for that Sunday, or the song's own key */
+const entryOff=e=>{const s=songById(e.id),ki=s&&keyOfSong(s),k=keyInfo(e.key);return ki&&k?norm(k.r-ki.r):0};
+const entryKey=e=>keyLabel(songById(e.id),entryOff(e));
+const leader=s=>s.team.find(t=>t.name&&/lead/i.test(t.role||''))||s.team.find(t=>t.name);
+const teamHtml=s=>{const t=s.team.filter(x=>x.name);return t.length?`<ul class="team">${t.map(x=>`<li><b>${esc(x.name)}</b>${x.role?`<span>${esc(x.role)}</span>`:''}</li>`).join('')}</ul>`:'<p class="muted">No one is on the team yet.</p>'};
+const setHtml=(d,s,small)=>{const l=setSongs(s);return l.length?`<ol class="setl">${l.map(e=>{const so=songById(e.id),m=songMeta(so);return`<li><a href="#d-${d}/s-${esc(e.id)}">${esc(m.title||'Untitled')}${small||!m.author?'':`<small>${esc(m.author)}</small>`}</a><span class="kc">${esc(entryKey(e))}</span></li>`}).join('')}</ol>`:'<p class="muted">No songs picked yet.</p>'};
+const summary=s=>{const l=leader(s),n=s.team.filter(t=>t.name).length,songs=setSongs(s).map(e=>songMeta(songById(e.id)).title||'Untitled');
+  const who=l?`${l.name}${n>1?` + ${n-1} more`:''}`:'';return[who,songs.join(', ')].filter(Boolean).join(' · ')||'Nothing planned yet'};
+const sunCard=d=>{const s=svc(d),n=setSongs(s).length;return`<a class="card sunrow" href="#d-${d}">${cal(d)}<div><h4>${esc(longDate(d))}</h4><p>${esc(summary(s))}</p><div style="margin-top:8px"><span class="pill${planned(s)?'':' no'}">${planned(s)?(n?n+(n===1?' song':' songs'):'Team set'):'Not planned'}</span> <small class="muted">${rel(d)}</small></div></div></a>`};
+
+/* pages */
+const T=$('pg-home');
+function drawHome(){
+  const list=sundays(6),d=list[0],s=svc(d),n=daysTo(d),plans=Object.keys(store.services).filter(k=>daysTo(k)>=0).length;
+  T.innerHTML=`<div class="wrap">
+    <div class="ph"><div><h1>Belong Worship</h1><p>Chord charts, songs and Sunday plans for the worship team.</p></div></div>
+    <div class="card hero">${cal(d,true)}<div>
+      <div class="when">${n===0?'Today':'This Sunday · '+rel(d)}</div><h2>${esc(longDate(d))}</h2>
+      <div class="cols2"><div><h3>Worship team</h3>${teamHtml(s)}</div><div><h3>Songs</h3>${setHtml(d,s,true)}</div></div>
+      <div class="go">${setSongs(s).length?`<a class="b primary" href="#d-${d}/s-${esc(setSongs(s)[0].id)}">Open charts</a>`:''}<a class="b${setSongs(s).length?'':' primary'}" href="#d-${d}">${planned(s)?'View plan':'Plan this Sunday'}</a></div>
+    </div></div>
+    <h2 class="sh">Coming up</h2>
+    <div class="grid">${list.slice(1).map(sunCard).join('')}</div>
+    <h2 class="sh">At a glance</h2>
+    <div class="grid">
+      <a class="card stat" href="#songs"><b>${store.songs.length}</b><div><span>Songs in the library</span><small>${allTags().length} tags · search and filter</small></div></a>
+      <a class="card stat" href="#sundays"><b>${plans}</b><div><span>Sundays planned ahead</span><small>See every upcoming Sunday</small></div></a>
+    </div></div>`}
+
+function drawSundays(){
+  const up=sundays(weeks),past=Object.keys(store.services).filter(k=>daysTo(k)<0).sort().reverse();
+  $('pg-sundays').innerHTML=`<div class="wrap">
+    <div class="ph"><div><h1>Sundays</h1><p>Who is on worship and what they are playing, every Sunday.</p></div></div>
+    <div class="grid">${up.map(sunCard).join('')}</div>
+    <p style="text-align:center;margin-top:18px"><button class="b" type="button" id="more">Show more Sundays</button></p>
+    ${past.length?`<details><summary class="sh" style="cursor:pointer">Past Sundays (${past.length})</summary><div class="grid">${past.map(sunCard).join('')}</div></details>`:''}</div>`;
+  $('more').onclick=()=>{weeks+=12;drawSundays()}}
+
+function drawLib(){
+  $('pg-songs').innerHTML=`<div class="wrap">
+    <div class="ph"><div><h1>Song library</h1><p id="libcount"></p></div><div class="acts"><label class="b" for="imp" tabindex="0" role="button">Upload PDF or ChordPro</label><button class="b primary" type="button" id="lnew">New song</button></div></div>
+    <div class="card libtools"><input class="search" id="lq" type="search" placeholder="Search titles, authors, lyrics or tags" aria-label="Search songs" value="${esc(q)}"><div class="tagbar" id="ltags"></div></div>
+    <div class="grid" id="lgrid"></div></div>`;
+  $('lq').oninput=e=>{q=e.target.value.trim().toLowerCase();$('q').value=e.target.value;drawLibGrid()};
+  $('lnew').onclick=()=>openEd(null,TEMPLATE);
+  drawLibGrid()}
+function drawLibGrid(){
+  const tags=allTags(),rows=store.songs.filter(matches).sort(byTitle);
+  $('ltags').innerHTML=tags.length?'<span>Tags</span>'+tags.map(t=>`<button class="tag" type="button" data-tag="${esc(t)}" aria-pressed="${ftags.some(x=>x.toLowerCase()===t.toLowerCase())}">${esc(t)}</button>`).join('')+(ftags.length?'<button class="tag add" type="button" data-clear="1">Clear</button>':'')
+    :'<span>No tags yet. Open a song and use Add tag to label it (for example Communion, Upbeat or Christmas).</span>';
+  $('libcount').textContent=(rows.length===store.songs.length?'':rows.length+' of ')+store.songs.length+(store.songs.length===1?' song':' songs');
+  $('lgrid').innerHTML=rows.length?rows.map(s=>{const m=songMeta(s);return`<a class="card songcard" href="#s-${esc(s.id)}"><h3>${esc(m.title||'Untitled')}</h3><span class="kc">${esc(keyLabel(s,store.off[s.id]))}</span><p>${esc(m.author||'No author')}</p>${s.tags.length?`<div class="tags">${s.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>`:''}</a>`}).join('')
+    :`<div class="ghost" style="grid-column:1/-1">${store.songs.length?'No songs match that search.':'No songs yet. Tap New song to write one.'}</div>`}
+$('pg-songs').addEventListener('click',e=>{const b=e.target.closest('button[data-tag],button[data-clear]');if(!b)return;if(b.dataset.clear)ftags=[];else toggleTag(b.dataset.tag);drawLibGrid()});
+
+function drawDay(){
+  const d=day,s=svc(d),ed=dayEdit;
+  let team,songs,notes;
+  if(!ed){
+    team=teamHtml(s);songs=setHtml(d,s)+(setSongs(s).length?`<p style="margin:14px 0 0"><a class="b primary" href="#d-${d}/s-${esc(setSongs(s)[0].id)}">Open charts</a></p>`:'');
+    notes=(s.notes||'').trim()?`<div class="card dcard full"><h3>Notes</h3><p class="notes">${esc(s.notes)}</p></div>`:''}
+  else{
+    const ppl=new Set(store.people.map(p=>p.name));for(const v of Object.values(store.services))for(const t of v.team)if(t.name)ppl.add(t.name);
+    $('dl-people').innerHTML=[...ppl].sort().map(n=>`<option value="${esc(n)}">`).join('');
+    $('dl-roles').innerHTML=ROLES.map(n=>`<option value="${esc(n)}">`).join('');
+    team=s.team.map((t,i)=>`<div class="erow"><input class="inp" list="dl-people" data-i="${i}" data-f="name" value="${esc(t.name||'')}" placeholder="Name" aria-label="Name"><input class="inp" list="dl-roles" data-i="${i}" data-f="role" value="${esc(t.role||'')}" placeholder="Role" aria-label="Role"><button class="b" type="button" data-rmt="${i}" aria-label="Remove">×</button></div>`).join('')
+      +`<button class="b" type="button" id="addp">+ Add person</button>`;
+    const l=setSongs(s);
+    songs=(l.length?l.map((e,i)=>{const so=songById(e.id),ki=keyOfSong(so),off=entryOff(e);
+      const sel=ki?`<select class="b" data-key="${i}" aria-label="Key for this Sunday">${Array.from({length:12},(_,k)=>`<option value="${keyName(k,ki.minor)}" ${mod(ki.r+off)===k?'selected':''}>${keyName(k,ki.minor)}${k===ki.r?' (orig)':''}</option>`).join('')}</select>`:`<span class="kc">${esc(entryKey(e))}</span>`;
+      return`<div class="srow"><em>${i+1}</em><b>${esc(songMeta(so).title||'Untitled')}</b>${sel}<button class="b up" type="button" data-mv="${i}" data-by="-1" aria-label="Move up" ${i?'':'disabled'}>↑</button><button class="b up" type="button" data-mv="${i}" data-by="1" aria-label="Move down" ${i<l.length-1?'':'disabled'}>↓</button><button class="b" type="button" data-rms="${i}" aria-label="Remove">×</button></div>`}).join(''):'<p class="muted">No songs picked yet. Add them below.</p>')
+      +`<div class="picker"><input class="inp" id="pickq" type="search" placeholder="Find a song to add" value="${esc(pick)}" aria-label="Find a song to add"><div class="picks" id="picks"></div></div>`;
+    notes=`<div class="card dcard full"><h3>Notes</h3><textarea class="inp" id="dnotes" placeholder="Theme, sermon series, run order, anything the team should know">${esc(s.notes||'')}</textarea></div>`}
+  $('pg-day').innerHTML=`<div class="wrap">
+    <div class="dhead">${cal(d,true)}<div class="t"><small>${rel(d)}</small><h1>${esc(longDate(d))}</h1></div>
+      <div class="acts"><a class="b" href="#d-${addDays(d,-7)}" aria-label="Previous Sunday">‹</a><a class="b" href="#d-${addDays(d,7)}" aria-label="Next Sunday">›</a><button class="b primary" type="button" id="dedit">${ed?'Done':planned(s)?'Edit plan':'Plan this Sunday'}</button></div></div>
+    <div class="dgrid"><div class="card dcard"><h3>Worship team</h3>${team}</div><div class="card dcard"><h3>Songs</h3>${songs}</div>${notes}</div></div>`;
+  if(ed)drawPicks()}
+function drawPicks(){
+  const s=svc(day),inSet=new Set(s.songs.map(x=>x.id)),p=pick.toLowerCase();
+  const rows=store.songs.filter(z=>{if(!p)return true;const m=songMeta(z);return((m.title||'')+' '+(m.author||'')+' '+(z.tags||[]).join(' ')).toLowerCase().includes(p)}).sort(byTitle);
+  $('picks').innerHTML=rows.map(z=>{const m=songMeta(z);return`<button type="button" data-add="${esc(z.id)}" ${inSet.has(z.id)?'disabled':''}><span><b>${esc(m.title||'Untitled')}</b> <small>${esc(m.author||'')}</small></span><small>${inSet.has(z.id)?'Added':esc(keyLabel(z))}</small></button>`}).join('')||'<p class="muted">No songs match.</p>'}
+const dayEl=$('pg-day');
+const upd=f=>{const s=svc(day);f(s);svcSave(day,s)};
+dayEl.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;const D=b.dataset;
+  if(b.id==='dedit'){if(dayEdit){upd(s=>{s.team=s.team.filter(t=>(t.name||'').trim());s.songs=setSongs(s)});
+      const s=svc(day);for(const t of s.team)if(!store.people.some(p=>p.name.toLowerCase()===t.name.toLowerCase()))store.people.push({id:'p'+now().toString(36)+Math.random().toString(36).slice(2,6),name:t.name,updated:now()});persist();toast('Plan saved')}
+    dayEdit=!dayEdit;pick='';drawDay();return}
+  if(b.id==='addp'){upd(s=>s.team.push({name:'',role:s.team.length?'':'Worship leader'}));drawDay();const ins=dayEl.querySelectorAll('[data-f=name]');ins[ins.length-1]?.focus();return}
+  if(D.rmt){upd(s=>s.team.splice(+D.rmt,1));drawDay();return}
+  if(D.rms){upd(s=>{s.songs=setSongs(s);s.songs.splice(+D.rms,1)});drawDay();return}
+  if(D.mv){upd(s=>{s.songs=setSongs(s);const i=+D.mv,j=i+ +D.by;[s.songs[i],s.songs[j]]=[s.songs[j],s.songs[i]]});drawDay();return}
+  if(D.add){upd(s=>s.songs.push({id:D.add,key:null}));const y=$('main').scrollTop;drawDay();$('main').scrollTop=y;$('pickq')?.focus()}});
+dayEl.addEventListener('input',e=>{const t=e.target;
+  if(t.dataset.f){upd(s=>{if(s.team[+t.dataset.i])s.team[+t.dataset.i][t.dataset.f]=t.value});return}
+  if(t.id==='dnotes'){upd(s=>{s.notes=t.value});return}
+  if(t.id==='pickq'){pick=t.value.trim();drawPicks()}});
+dayEl.addEventListener('change',e=>{const t=e.target;if(t.dataset.key==null)return;
+  upd(s=>{s.songs=setSongs(s);const en=s.songs[+t.dataset.key],ki=keyOfSong(songById(en.id));en.key=ki&&mod(keyInfo(t.value).r-ki.r)===0?null:t.value})});
+
+/* song list beside the chart: the whole library, or only one Sunday's songs */
+function drawList(){
+  if(day){const s=svc(day),l=setSongs(s);
+    $('sidehead').innerHTML=`<a href="#d-${day}">‹ Back to the plan</a><h2>${esc(longDate(day))}</h2><p>${esc(summary({...s,songs:[]}))}</p>`;
+    $('list').innerHTML=l.length?l.map((e,i)=>`<li><a href="#d-${day}/s-${esc(e.id)}" aria-current="${e.id===cur}"><em>${i+1}</em><b>${esc(songMeta(songById(e.id)).title||'Untitled')}</b><small>${esc(songMeta(songById(e.id)).author||'')}</small><i>${esc(entryKey(e))}</i></a></li>`).join(''):'<li class="empty">No songs for this Sunday.</li>';
+    return}
+  $('sidehead').innerHTML='';
+  const rows=store.songs.filter(matches).sort(byTitle);
+  $('sidetags').innerHTML=ftags.map(t=>`<span class="tag">${esc(t)}<button class="x" type="button" data-untag="${esc(t)}" aria-label="Stop filtering by ${esc(t)}">×</button></span>`).join('');
+  $('list').innerHTML=rows.length?rows.map(s=>{const m=songMeta(s);
+    return`<li><a href="#s-${esc(s.id)}" aria-current="${s.id===cur}"><em></em><b>${esc(m.title||'Untitled')}</b><small>${esc(m.author||'No author')}</small><i>${esc(keyLabel(s,store.off[s.id]))}</i></a></li>`}).join('')
+    :`<li class="empty">${q||ftags.length?'No songs match.':'No songs yet. Tap New to write one.'}</li>`;
+  $('count').textContent=store.songs.length+(store.songs.length===1?' song':' songs')}
+$('sidetags').onclick=e=>{const b=e.target.closest('[data-untag]');if(b){toggleTag(b.dataset.untag);drawList()}};
+
+const curEntry=()=>day?svc(day).songs.find(e=>e.id===cur):null;
+const curOff=()=>{const e=curEntry();return e?entryOff(e):(store.off[cur]||0)};
 function drawSong(){
-  const s=store.songs.find(z=>z.id===cur);
-  if(!s){$('view').innerHTML='<article class="sheet"><p>Pick a song from the list, or create a new one.</p></article>';return}
-  const p=store.prefs,off=store.off[s.id]||0,m=songMeta(s),ki=keyOfSong(s);
+  const s=songById(cur);
+  if(!s){$('view').innerHTML='<article class="sheet"><p>Pick a song from the list, or create a new one.</p></article>';$('tagrow').innerHTML='';return}
+  const p=store.prefs,off=curOff(),m=songMeta(s),ki=keyOfSong(s);
   document.documentElement.style.setProperty('--fs',p.fs+'px');
-  $('view').innerHTML=render(s.src,{off,mode:p.mode,num:p.num,cols:p.cols});
-  $('key').innerHTML=ki?Array.from({length:12},(_,i)=>{const o=mod(i-ki.r);const sh=o>6?o-12:o;return`<option value="${sh}" ${sh===(((off%12)+18)%12-6)?'selected':''}>${keyName(i,ki.minor)}</option>`}).join(''):'<option>No key</option>';
+  let nav='';
+  if(day){const l=setSongs(svc(day)),i=l.findIndex(e=>e.id===cur),a=l[i-1],b=l[i+1],t=e=>esc(songMeta(songById(e.id)).title||'Untitled');
+    nav=`<nav class="nextsong" aria-label="Sunday songs">${a?`<a class="b" href="#d-${day}/s-${esc(a.id)}">‹ ${t(a)}</a>`:'<span></span>'}${b?`<a class="b primary" href="#d-${day}/s-${esc(b.id)}">Next: ${t(b)} ›</a>`:''}</nav>`}
+  $('view').innerHTML=render(s.src,{off,mode:p.mode,num:p.num,cols:p.cols})+nav;
+  $('key').innerHTML=ki?Array.from({length:12},(_,i)=>{const sh=norm(i-ki.r);return`<option value="${sh}" ${sh===norm(off)?'selected':''}>${keyName(i,ki.minor)}</option>`}).join(''):'<option>No key</option>';
   for(const id of['dn','up','key','num'])$(id).disabled=!ki;
   $('m-ch').setAttribute('aria-pressed',p.mode!=='ly');$('m-ly').setAttribute('aria-pressed',p.mode==='ly');
   $('num').setAttribute('aria-pressed',!!p.num);$('cols').setAttribute('aria-pressed',!!p.cols);
+  $('back').href=day?'#d-'+day:'#songs';$('back').textContent=day?'‹ Sunday':'‹ Songs';
+  drawTagRow();
   document.title=(m.title||'Untitled')+' · Belong'}
+function drawTagRow(adding){
+  const s=songById(cur);if(!s)return;
+  $('tagrow').innerHTML=s.tags.map(t=>`<span class="tag"><a href="#songs" data-filter="${esc(t)}" style="color:inherit;text-decoration:none" title="Show songs tagged ${esc(t)}">${esc(t)}</a><button class="x" type="button" data-rmtag="${esc(t)}" aria-label="Remove tag ${esc(t)}">×</button></span>`).join('')
+    +(adding?'<input id="newtag" list="dl-tags" placeholder="New tag, then Enter" aria-label="New tag" autocomplete="off">':'<button class="tag add" type="button" id="addtag">+ Add tag</button>');
+  if(adding){$('dl-tags').innerHTML=allTags().filter(t=>!hasTag(s,t)).map(t=>`<option value="${esc(t)}">`).join('');$('newtag').focus()}}
+$('tagrow').addEventListener('click',e=>{const s=songById(cur),t=e.target;
+  if(t.id==='addtag'){drawTagRow(true);return}
+  const r=t.closest('[data-rmtag]');if(r){setTags(s,s.tags.filter(x=>x!==r.dataset.rmtag));drawTagRow();return}
+  const f=t.closest('[data-filter]');if(f){ftags=[f.dataset.filter];q='';$('q').value=''}});
+const commitTag=()=>{const i=$('newtag');if(!i)return;const s=songById(cur);if(i.value.trim())setTags(s,[...s.tags,...i.value.split(',')]);drawTagRow()};
+$('tagrow').addEventListener('keydown',e=>{if(e.target.id!=='newtag')return;
+  if(e.key==='Enter'){e.preventDefault();const v=e.target.value;commitTag();if(v.trim())drawTagRow(true)}
+  else if(e.key==='Escape'){e.target.value='';drawTagRow()}});
+$('tagrow').addEventListener('focusout',e=>{if(e.target.id==='newtag')setTimeout(()=>{if(document.activeElement!==$('newtag'))commitTag()},0)});
 
+/* light and dark mode: follows the device until someone picks one */
+const mq=matchMedia('(prefers-color-scheme: dark)');
+const isDark=()=>store.prefs.theme?store.prefs.theme==='dark':mq.matches;
+function drawTheme(){const r=document.documentElement,t=store.prefs.theme;if(t)r.dataset.theme=t;else delete r.dataset.theme;
+  const dk=isDark();r.toggleAttribute('data-dark',dk);$('theme').setAttribute('aria-label','Switch to '+(dk?'light':'dark')+' mode');$('theme').title=(dk?'Light':'Dark')+' mode'}
+$('theme').onclick=()=>{store.prefs.theme=isDark()?'light':'dark';persist();drawTheme()};
+mq.addEventListener?.('change',drawTheme);
+drawTheme();
+
+const PAGES=['home','songs','sundays','day','song'];
 function route(){
-  const h=decodeURIComponent(location.hash.slice(1));
-  if(h.startsWith('s-')&&store.songs.some(s=>s.id===h.slice(2))){cur=h.slice(2);document.body.classList.add('song')}
-  else if(h==='songs'){document.body.classList.remove('song')}
-  else{cur=cur||[...store.songs].sort((a,b)=>(songMeta(a).title||'').localeCompare(songMeta(b).title||''))[0]?.id||null;document.body.classList.toggle('song',!!cur)}
-  drawList();drawSong();$('main').scrollTop=0}
+  const h=decodeURIComponent(location.hash.slice(1)),prevDay=day;let m;day=null;
+  if((m=/^d-(\d{4}-\d\d-\d\d)\/s-(.+)$/.exec(h))&&songById(m[2])){page='song';day=m[1];cur=m[2]}
+  else if((m=/^d-(\d{4}-\d\d-\d\d)$/.exec(h))&&!isNaN(fromIso(m[1]))){page='day';day=m[1];if(day!==prevDay){dayEdit=false;pick=''}}
+  else if(h.startsWith('s-')&&songById(h.slice(2))){page='song';cur=h.slice(2)}
+  else if(h==='songs')page='songs';
+  else if(h==='sundays')page='sundays';
+  else page='home';
+  const B=document.body.classList;for(const p of PAGES)B.toggle('pg-'+p,p===page);B.toggle('inday',page==='song'&&!!day);
+  const tab=page==='song'?(day?'sundays':'songs'):page==='day'?'sundays':page;
+  for(const a of document.querySelectorAll('.tabs a'))if(a.dataset.pg===tab)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
+  if(page==='home'){drawHome();document.title='Belong Worship'}
+  else if(page==='songs'){drawLib();document.title='Song library · Belong'}
+  else if(page==='sundays'){drawSundays();document.title='Sundays · Belong'}
+  else if(page==='day'){drawDay();document.title=longDate(day)+' · Belong'}
+  else{drawList();drawSong()}
+  $('main').scrollTop=0}
 
 const toast=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('on'),1800)};
-const setOff=v=>{store.off[cur]=((v%12)+18)%12-6;persist();drawList();drawSong()};
-$('dn').onclick=()=>setOff((store.off[cur]||0)-1);
-$('up').onclick=()=>setOff((store.off[cur]||0)+1);
+/* In a Sunday's charts, changing the key sets the key for that Sunday; otherwise it is this device's own transpose */
+const setOff=v=>{const e=curEntry();
+  if(e){const ki=keyOfSong(songById(cur));upd(s=>{const x=s.songs.find(z=>z.id===cur);x.key=ki&&norm(v)?keyName(mod(ki.r+v),ki.minor):null})}
+  else{store.off[cur]=norm(v);persist()}
+  drawList();drawSong()};
+$('dn').onclick=()=>setOff(curOff()-1);
+$('up').onclick=()=>setOff(curOff()+1);
 $('key').onchange=e=>setOff(+e.target.value);
 $('m-ch').onclick=()=>{store.prefs.mode='ch';persist();drawSong()};
 $('m-ly').onclick=()=>{store.prefs.mode='ly';persist();drawSong()};
@@ -245,7 +438,6 @@ $('num').onclick=()=>{store.prefs.num=!store.prefs.num;persist();drawSong()};
 $('cols').onclick=()=>{store.prefs.cols=!store.prefs.cols;persist();drawSong()};
 $('sm').onclick=()=>{store.prefs.fs=Math.max(14,store.prefs.fs-1);persist();drawSong()};
 $('lg').onclick=()=>{store.prefs.fs=Math.min(34,store.prefs.fs+2);persist();drawSong()};
-$('back').onclick=()=>{location.hash='songs'};
 /* Hide or show the song list on wide screens; the choice is remembered */
 const drawSide=()=>{const h=!!store.prefs.side;document.body.classList.toggle('noside',h);$('side').setAttribute('aria-expanded',!h);$('side').title=(h?'Show':'Hide')+' song list (Ctrl+\\)'};
 $('side').onclick=()=>{store.prefs.side=!store.prefs.side;persist();drawSide()};
@@ -308,15 +500,15 @@ $('t-w').onclick=()=>{$('ed').dataset.tab='write'};
 $('t-p').onclick=()=>{edDraw();$('ed').dataset.tab='preview'};
 $('save').onclick=()=>{
   const src=$('src').value,m=parse(src).meta;
-  if(editing){store.songs.find(z=>z.id===editing).src=src}
-  else{const base=(m.title||'song').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'song';let id=base,n=2;while(store.songs.some(z=>z.id===id))id=base+'-'+n++;store.songs.push({id,src});editing=id}
+  if(editing){const z=songById(editing);z.src=src;z.updated=now()}
+  else{const base=(m.title||'song').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'song';let id=base,n=2;while(store.songs.some(z=>z.id===id))id=base+'-'+n++;store.songs.push({id,src,tags:[],updated:now()});editing=id}
   persist();$('ed').classList.remove('on');toast('Saved');
-  if(location.hash==='#s-'+editing)route();else location.hash='s-'+editing};
+  const h=page==='song'&&day&&cur===editing?'#d-'+day+'/s-'+editing:'#s-'+editing;if(location.hash===h)route();else location.hash=h};
 let delArm=0;
 $('del').onclick=()=>{
   if(Date.now()-delArm>3000){delArm=Date.now();$('del').textContent='Tap again to delete';setTimeout(()=>$('del').textContent='Delete',3000);return}
   store.songs=store.songs.filter(z=>z.id!==editing);delete store.off[editing];persist();$('ed').classList.remove('on');$('del').textContent='Delete';
-  cur=null;toast('Song deleted');location.hash='';route()};
+  cur=null;toast('Song deleted');if(location.hash==='#songs')route();else location.hash='songs'};
 $('cpy').onclick=async()=>{try{await navigator.clipboard.writeText($('src').value);toast('ChordPro copied')}catch(e){$('src').select();toast('Selected: press Ctrl/Cmd+C')}};
 /* PDF import lives in js/pdf-import.js */
 const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
@@ -347,7 +539,7 @@ $('imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)re
     let t=await f.text();if(!t.includes('[')&&t.split('\n').some(isChordLine))t=convert(t);
     const k=withKey(/\{\s*(t|title)\s*:/i.test(t)?t:nameTitle+t);openEd(null,k.src);if(k.guessed)toast(`No key in the file, so it is set to ${k.guessed} from the chords.`)}
   catch(err){toast(err&&err.message&&/load the PDF/.test(err.message)?err.message:'Could not read that file.')}};
-document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='\\'&&!$('ed').classList.contains('on')){e.preventDefault();$('side').click();return}if($('ed').classList.contains('on')){if(e.key==='Escape')$('cancel').click();if((e.metaKey||e.ctrlKey)&&e.key==='s'){e.preventDefault();$('save').click()}}});
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='\\'&&page==='song'&&!$('ed').classList.contains('on')){e.preventDefault();$('side').click();return}if($('ed').classList.contains('on')){if(e.key==='Escape')$('cancel').click();if((e.metaKey||e.ctrlKey)&&e.key==='s'){e.preventDefault();$('save').click()}}});
 window.addEventListener('hashchange',route);
 route();
 }
