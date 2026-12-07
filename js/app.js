@@ -451,10 +451,10 @@ function drawSong(){
     $('tagrow').innerHTML='';$('back').href=day?'#d-'+day:'#songs';$('back').textContent=day?'‹ Service':'‹ Songs';return}
   const p=store.prefs,off=curOff(),m=songMeta(s),ki=keyOfSong(s);
   document.documentElement.style.setProperty('--fs',p.fs+'px');
-  let nav='';
-  if(day){const l=setSongs(svc(day)),i=l.findIndex(e=>e.id===cur),a=l[i-1],b=l[i+1],t=e=>esc(songMeta(songById(e.id)).title||'Untitled');
+  let nav='',pn='';
+  if(day){const n=(svc(day).notes||'').trim();if(n)pn=`<section class="plannotes" aria-label="Plan notes"><h3>Notes</h3><p>${esc(n)}</p></section>`;const l=setSongs(svc(day)),i=l.findIndex(e=>e.id===cur),a=l[i-1],b=l[i+1],t=e=>esc(songMeta(songById(e.id)).title||'Untitled');
     nav=`<nav class="nextsong" aria-label="Service songs">${a?`<a class="b" href="#d-${day}/s-${esc(a.id)}">‹ ${t(a)}</a>`:'<span></span>'}${b?`<a class="b primary" href="#d-${day}/s-${esc(b.id)}">Next: ${t(b)} ›</a>`:''}</nav>`}
-  $('view').innerHTML=render(s.src,{off,mode:p.mode,num:p.num,cols:p.cols,capo:capoOf(curEntry())||''})+nav;
+  $('view').innerHTML=render(s.src,{off,mode:p.mode,num:p.num,cols:p.cols,capo:capoOf(curEntry())||''})+nav+pn;
   $('key').innerHTML=ki?Array.from({length:12},(_,i)=>{const sh=norm(i-ki.r);return`<option value="${sh}" ${sh===norm(off)?'selected':''}>${keyName(i,ki.minor)}</option>`}).join(''):'<option>No key</option>';
   for(const id of['dn','up','key','num'])$(id).disabled=!ki;
   $('m-ch').setAttribute('aria-pressed',p.mode!=='ly');$('m-ly').setAttribute('aria-pressed',p.mode==='ly');
