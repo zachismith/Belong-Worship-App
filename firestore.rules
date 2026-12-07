@@ -1,0 +1,67 @@
+rules_version = '2';
+
+// Belong: who can read and change the shared library.
+// - users/{email}: one document per person allowed to sign in, keyed by their Google email in lower case.
+//   role is "view" or "edit"; admin: true also lets them manage users on the app's Users page.
+// - songs, services (Sunday plans, keyed by date) and people: anyone on the list can read; editors and admins can write.
+// Paste this into Firebase console > Firestore > Rules, then Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email != null && request.auth.token.email_verified == true;
+    }
+    function me() { return request.auth.token.email.lower(); }
+    function myPath() { return /databases/$(database)/documents/users/$(me()); }
+    function member() { return signedIn() && exists(myPath()); }
+    function profile() { return get(myPath()).data; }
+    function admin() { return member() && profile().admin == true; }
+    function editor() { return member() && (profile().admin == true || profile().role == 'edit'); }
+    function onlyKeys(keys) { return request.resource.data.keys().hasOnly(keys); }
+    function stamped() { return request.resource.data.updated is int; }
+
+    match /users/{email} {
+      // People can read their own entry (to learn their access); admins can read everyone.
+      allow read: if signedIn() && (email == me() || admin());
+      allow create, update: if admin()
+        && email == email.lower()
+        && onlyKeys(['email', 'name', 'role', 'admin', 'updated', 'by'])
+        && request.resource.data.email == email
+        && request.resource.data.name is string && request.resource.data.name.size() <= 100
+        && request.resource.data.role in ['view', 'edit']
+        && request.resource.data.admin is bool
+        // An admin can't take away their own admin rights, so the list can't be locked out.
+        && (email != me() || request.resource.data.admin == true);
+      allow delete: if admin() && email != me();
+    }
+
+    match /songs/{id} {
+      allow read: if member();
+      allow create, update: if editor() && onlyKeys(['src', 'tags', 'updated']) && stamped()
+        && request.resource.data.src is string && request.resource.data.src.size() < 200000
+        && request.resource.data.tags is list && request.resource.data.tags.size() <= 50;
+      allow delete: if editor();
+    }
+
+    match /services/{date} {
+      allow read: if member();
+      allow create, update: if editor() && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && onlyKeys(['team', 'songs', 'notes', 'updated']) && stamped()
+        && request.resource.data.team is list && request.resource.data.songs is list
+        && request.resource.data.notes is string && request.resource.data.notes.size() < 20000;
+      allow delete: if editor();
+    }
+
+    match /people/{id} {
+      allow read: if member();
+      allow create, update: if editor() && onlyKeys(['name', 'updated']) && stamped()
+        && request.resource.data.name is string && request.resource.data.name.size() <= 100;
+      allow delete: if editor();
+    }
+
+    // Anything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

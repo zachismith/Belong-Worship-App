@@ -20,8 +20,29 @@ Chord charts and lyrics for the Belong Church worship team. It runs in any brows
 - **Editor** with a live preview. Songs are written in [ChordPro](https://www.chordpro.org/) style: `A[G]mazing [G7]grace`. Tempo and time signature have their own fields at the top. It has buttons to insert the chords of the song's key, and converts pasted charts with chord lines above lyric lines.
 - **PDF import**, including SongSelect chord chart PDFs. SongSelect draws its lyrics and chords as shapes rather than text, so `js/pdf-import.js` reads each letter by matching its outline against Arial (`js/glyphs.js`). The key is read from the chart's "Key - C" line, or worked out from the chords when the chart has none. The result opens in the editor to check before saving. Scanned or photographed PDFs have no shapes or text to read and are not supported.
 - **Works offline** after the first visit.
+- **Team sync.** Sign in with Google (the person button in the header) to share songs, tags, people and Sunday plans with the team. Changes show up live on every signed-in device, and changes made offline are sent when the connection is back. Admins choose who can sign in, and who can edit, on the **Users** page.
 
-Songs, tags and Sunday plans are saved in the browser's local storage, on that device only. Syncing between devices needs a backend (see Next steps). The data is laid out for that: songs and people have ids, Sunday plans are keyed by date (`YYYY-MM-DD`), and every record carries an `updated` time so a backend such as Firebase can merge changes record by record.
+## Sign-in and team sync (Firebase)
+
+Sync uses Firebase on the free Spark plan: Google sign-in through Firebase Authentication, and Firestore for the shared data. `js/sync.js` does the work and `js/firebase.js` is the Firebase SDK, bundled into the app so it loads offline.
+
+- **Signed out**, the app works as before, from the copy saved on that device.
+- **First sign-in on a device**: songs and plans already saved on that device are added to the team library. Records are merged one by one using their `updated` time, so nothing already in the library is lost. The three sample hymns are only added if the team library is empty.
+- **Access** is a list of Google emails in Firestore's `users` collection, one document per person (the document ID is the email in lower case), each with `role` (`view` or `edit`) and `admin` (true or false). Admins can always edit, and can add and remove people and flip their access on the **Users** page (person button, then **Manage users**, or `#users`). Someone signed in with an email that isn't on the list keeps using their own device's copy. View-only people can read everything and transpose for themselves, but can't change shared songs or plans.
+- **Rules**: `firestore.rules` enforces the same on the server. Paste it into Firebase console, Firestore, **Rules**, and **Publish**, or run `firebase deploy --only firestore:rules`.
+- **Windows app**: Google doesn't allow sign-in inside an app window, so the desktop app opens the Belong website in the normal browser to sign in, and the browser hands the sign-in back to the app on this computer. That needs the website (below) to be live.
+
+**One-time setup** in the [Firebase console](https://console.firebase.google.com/project/belong-worship):
+
+1. **Security**, **Authentication**, **Sign-in method**: Google is enabled. Under **Settings**, **Authorized domains**, `zachismith.github.io` is listed (`localhost` is there already).
+2. **Databases & Storage**, **Firestore**, **Rules**: paste in `firestore.rules` and click **Publish**.
+3. **Firestore**, **Data**: start a collection named `users`. Add a document whose ID is the first admin's Google email in lower case, with fields `email` (string, the same email), `name` (string), `role` (string, `edit`) and `admin` (boolean, `true`). Everyone else can then be added from the app's Users page.
+
+The Firebase web config in `js/sync.js` is public by design; the rules are what protect the data.
+
+**Updating the Firebase SDK**: `cd firebase && npm install && npm run build` rebuilds `js/firebase.js` from the versions pinned in `firebase/package.json`.
+
+**Testing against the Firebase emulators**: run `npx firebase-tools emulators:start --only auth,firestore` in the repo, serve the app, and open `http://localhost:<port>/?emulator`.
 
 ## Run it
 
@@ -53,7 +74,7 @@ The installer is built by GitHub Actions (`.github/workflows/desktop.yml`) on ev
 
 One-time setup: in the repo go to **Settings**, **Pages**, and under **Build and deployment** set **Source** to **GitHub Actions**. Then run the workflow from the **Actions** tab (or push to `main`). GitHub Pages on a private repository needs a paid GitHub plan; on the free plan the repository has to be public.
 
-The site only hosts the app. Songs still live in each browser's local storage until a sync backend is added.
+The site also runs the browser half of the Windows app's Google sign-in.
 
 ## Install on a phone
 
@@ -69,17 +90,20 @@ The site only hosts the app. Songs still live in each browser's local storage un
 | `css/app.css` | Styles, in Belong sage green (`#89b68d`) |
 | `js/chordpro.js` | Shared ChordPro helpers (section names, chord detection) |
 | `js/app.js` | Pages (Home, Songs, Sundays), Sunday plans, tags, theme, chart rendering, transpose, editor, file import |
+| `js/sync.js` | Google sign-in, Firestore sync, the account panel and the admin Users page |
+| `js/firebase.js` | The Firebase SDK, bundled by `firebase/` (generated: don't edit) |
+| `firestore.rules` | Who can read and write the shared data |
+| `firebase/` | Builds `js/firebase.js` |
 | `js/pdf-import.js` | PDF to ChordPro conversion |
 | `js/glyphs.js` | Sampled Arial letter outlines for reading SongSelect PDFs |
 | `sw.js`, `manifest.webmanifest` | Offline cache and install settings |
 | `icons/` | App icons made from the Belong logo |
-| `desktop/` | Windows desktop app (Electron): `main.js` opens the app in its own window; `copy-web.js` packages the web files |
+| `desktop/` | Windows desktop app (Electron): `main.js` opens the app in its own window and runs Google sign-in through the browser; `preload.js` connects the two; `copy-web.js` packages the web files |
 | `.github/workflows/desktop.yml` | Builds the Windows installer and publishes it to the latest release |
 | `.github/workflows/pages.yml` | Publishes the web app to GitHub Pages |
 
 ## Next steps
 
-- Shared song library and sign-in (for example Supabase or Firebase) so the team sees the same songs on every device.
 - App Store and Play Store builds by wrapping this app with Capacitor.
 
 Copyrighted songs (including SongSelect downloads) should stay out of this repository. Use them through the app under your church's CCLI license.

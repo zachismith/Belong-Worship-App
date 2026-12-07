@@ -1,8 +1,8 @@
 /* Offline support: the app's own files are cached on install; fonts and the PDF reader are cached the first time they load. */
-const VERSION = 'belong-v4';
+const VERSION = 'belong-v5';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/chordpro.js', 'js/glyphs.js', 'js/pdf-import.js', 'js/app.js',
+  'js/chordpro.js', 'js/glyphs.js', 'js/pdf-import.js', 'js/app.js', 'js/firebase.js', 'js/sync.js',
   'icons/wordmark.png', 'icons/favicon-32.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'
 ];
 const CDN = ['https://cdnjs.cloudflare.com/', 'https://fonts.googleapis.com/', 'https://fonts.gstatic.com/'];

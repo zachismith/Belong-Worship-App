@@ -204,14 +204,18 @@ const keyOfSong=s=>{let k=keyCache.get(s.src);if(k===undefined){k=songKey(parse(
 
 const LS='belong.v1';
 /* Everything lives in one local record. Songs and people carry an id, Sunday plans are keyed by date (YYYY-MM-DD),
-   and each carries an `updated` time, so a sync backend (for example Firebase) can later merge them record by record. */
+   and each carries an `updated` time. js/sync.js merges songs, people and Sunday plans with Firestore record by record
+   when someone is signed in; this local copy keeps the app working offline. */
 let store={songs:[],prefs:{mode:'ch',num:false,fs:19,cols:false},off:{},services:{},people:[]};
 try{const s=JSON.parse(localStorage.getItem(LS)||'null');if(s&&Array.isArray(s.songs))store=Object.assign(store,s)}catch(e){}
 store.services=store.services||{};store.people=store.people||[];
 if(!store.songs.length)store.songs=SEED.map((src,i)=>({id:['amazing-grace','blessed-assurance','be-thou-my-vision'][i],src}));
 const SEEDTAGS={'amazing-grace':['Hymn','Grace'],'blessed-assurance':['Hymn','Joy'],'be-thou-my-vision':['Hymn','Devotion']};
 for(const s of store.songs)if(!Array.isArray(s.tags))s.tags=SEEDTAGS[s.id]?[...SEEDTAGS[s.id]]:[];
-const persist=()=>{try{localStorage.setItem(LS,JSON.stringify(store))}catch(e){}};
+const saveLocal=()=>{try{localStorage.setItem(LS,JSON.stringify(store))}catch(e){}};
+const persist=()=>{saveLocal();window.BelongSync?.changed()};
+/* View-only team members (signed in, not an editor) can't change shared songs or plans */
+const canEdit=()=>!document.body.classList.contains('ro');
 const now=()=>Date.now();
 let cur=null,editing=null,q='',ftags=[],page='home',day=null,dayEdit=false,weeks=12,pick='';
 
@@ -363,7 +367,8 @@ function drawList(){
 $('sidetags').onclick=e=>{const b=e.target.closest('[data-untag]');if(b){toggleTag(b.dataset.untag);drawList()}};
 
 const curEntry=()=>day?svc(day).songs.find(e=>e.id===cur):null;
-const curOff=()=>{const e=curEntry();return e?entryOff(e):(store.off[cur]||0)};
+const viewOff={};
+const curOff=()=>{const e=curEntry();return e?norm(entryOff(e)+(canEdit()?0:viewOff[day+'/'+cur]||0)):(store.off[cur]||0)};
 function drawSong(){
   const s=songById(cur);
   if(!s){$('view').innerHTML='<article class="sheet"><p>Pick a song from the list, or create a new one.</p></article>';$('tagrow').innerHTML='';return}
@@ -404,7 +409,7 @@ $('theme').onclick=()=>{store.prefs.theme=isDark()?'light':'dark';persist();draw
 mq.addEventListener?.('change',drawTheme);
 drawTheme();
 
-const PAGES=['home','songs','sundays','day','song'];
+const PAGES=['home','songs','sundays','day','song','users'];
 function route(){
   const h=decodeURIComponent(location.hash.slice(1)),prevDay=day;let m;day=null;
   if((m=/^d-(\d{4}-\d\d-\d\d)\/s-(.+)$/.exec(h))&&songById(m[2])){page='song';day=m[1];cur=m[2]}
@@ -412,21 +417,36 @@ function route(){
   else if(h.startsWith('s-')&&songById(h.slice(2))){page='song';cur=h.slice(2)}
   else if(h==='songs')page='songs';
   else if(h==='sundays')page='sundays';
+  else if(h==='users')page='users';
   else page='home';
   const B=document.body.classList;for(const p of PAGES)B.toggle('pg-'+p,p===page);B.toggle('inday',page==='song'&&!!day);
   const tab=page==='song'?(day?'sundays':'songs'):page==='day'?'sundays':page;
   for(const a of document.querySelectorAll('.tabs a'))if(a.dataset.pg===tab)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
+  draw();$('main').scrollTop=0}
+function draw(){
   if(page==='home'){drawHome();document.title='Belong Worship'}
   else if(page==='songs'){drawLib();document.title='Song library · Belong'}
   else if(page==='sundays'){drawSundays();document.title='Sundays · Belong'}
   else if(page==='day'){drawDay();document.title=longDate(day)+' · Belong'}
-  else{drawList();drawSong()}
-  $('main').scrollTop=0}
+  else if(page==='users'){if(window.BelongSync?.drawUsers)BelongSync.drawUsers($('pg-users'));else $('pg-users').innerHTML='<div class="wrap"><div class="ph"><div><h1>Users</h1><p>Sign-in is not available here.</p></div></div></div>';document.title='Users · Belong'}
+  else{drawList();drawSong()}}
+/* Redraw after synced changes arrive, without losing the reader's place. While someone is typing on the page,
+   wait until they leave the field so their cursor isn't thrown out. */
+let redrawLater=false;
+const typing=()=>{const a=document.activeElement;return!!a&&$('main').contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)};
+function refresh(){
+  if(typing()){redrawLater=true;return}
+  redrawLater=false;
+  // A link to a song that hadn't arrived yet (a fresh device still loading the team library) opens once it does
+  if(page!=='song'&&/^#(d-[\d-]+\/)?s-/.test(location.hash)){const h=decodeURIComponent(location.hash);if(songById(h.slice(h.indexOf('s-')+2))){route();return}}
+  const y=$('main').scrollTop;draw();$('main').scrollTop=y}
+$('main').addEventListener('focusout',()=>setTimeout(()=>{if(redrawLater&&!typing())refresh()},0));
 
 const toast=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('on'),1800)};
 /* In a Sunday's charts, changing the key sets the key for that Sunday; otherwise it is this device's own transpose */
 const setOff=v=>{const e=curEntry();
-  if(e){const ki=keyOfSong(songById(cur));upd(s=>{const x=s.songs.find(z=>z.id===cur);x.key=ki&&norm(v)?keyName(mod(ki.r+v),ki.minor):null})}
+  if(e&&!canEdit())viewOff[day+'/'+cur]=norm(v-entryOff(e));
+  else if(e){const ki=keyOfSong(songById(cur));upd(s=>{const x=s.songs.find(z=>z.id===cur);x.key=ki&&norm(v)?keyName(mod(ki.r+v),ki.minor):null})}
   else{store.off[cur]=norm(v);persist()}
   drawList();drawSong()};
 $('dn').onclick=()=>setOff(curOff()-1);
@@ -569,4 +589,8 @@ $('imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)re
 document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='\\'&&page==='song'&&!$('ed').classList.contains('on')){e.preventDefault();$('side').click();return}if($('ed').classList.contains('on')){if(e.key==='Escape')$('cancel').click();if((e.metaKey||e.ctrlKey)&&e.key==='s'){e.preventDefault();$('save').click()}}});
 window.addEventListener('hashchange',route);
 route();
+/* What js/sync.js needs from the app */
+window.BelongApp={get store(){return store},saveLocal,refresh,toast,
+  admin(on){const was=document.body.classList.contains('admin');document.body.classList.toggle('admin',!!on);if(was!==!!on&&page==='users')draw()},
+  readOnly(on){document.body.classList.toggle('ro',!!on);if(on){$('ed').classList.remove('on');dayEdit=false}refresh()}};
 }
