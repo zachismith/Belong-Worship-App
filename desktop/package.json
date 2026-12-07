@@ -9,7 +9,8 @@
   "scripts": {
     "copy-web": "node copy-web.js",
     "start": "node copy-web.js && electron .",
-    "dist": "node copy-web.js && electron-builder --win nsis --publish never"
+    "dist": "node copy-web.js && electron-builder --win nsis --publish never",
+    "dist:mac": "node copy-web.js && electron-builder --mac dmg --universal --publish never"
   },
   "devDependencies": {
     "electron": "45.6.1",
@@ -28,6 +29,18 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Belong",
       "artifactName": "Belong-Setup-${version}.exe"
+    },
+    "mac": {
+      "target": [{ "target": "dmg", "arch": ["universal"] }],
+      "category": "public.app-category.music",
+      "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
+    },
+    "dmg": {
+      "title": "Belong",
+      "artifactName": "Belong-${version}.dmg"
     }
   }
 }

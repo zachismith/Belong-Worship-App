@@ -30,7 +30,7 @@ Sync uses Firebase on the free Spark plan: Google sign-in through Firebase Authe
 - **First sign-in on a device**: songs and plans already saved on that device are added to the team library. Records are merged one by one using their `updated` time, so nothing already in the library is lost. The three sample hymns are only added if the team library is empty.
 - **Access** is a list of Google emails in Firestore's `users` collection, one document per person (the document ID is the email in lower case), each with `role` (`view` or `edit`) and `admin` (true or false). Admins can always edit, and can add and remove people and flip their access on the **Users** page (person button, then **Manage users**, or `#users`). Someone signed in with an email that isn't on the list keeps using their own device's copy. View-only people can read everything and transpose for themselves, but can't change shared songs or plans.
 - **Rules**: `firestore.rules` enforces the same on the server. Paste it into Firebase console, Firestore, **Rules**, and **Publish**, or run `firebase deploy --only firestore:rules`.
-- **Windows app**: Google doesn't allow sign-in inside an app window, so the desktop app opens the Belong website in the normal browser to sign in, and the browser hands the sign-in back to the app on this computer. That needs the website (below) to be live.
+- **Desktop apps (Windows and Mac)**: Google doesn't allow sign-in inside an app window, so the desktop app opens the Belong website in the normal browser to sign in, and the browser hands the sign-in back to the app on this computer. That needs the website (below) to be live.
 
 **One-time setup** in the [Firebase console](https://console.firebase.google.com/project/belong-worship):
 
@@ -56,17 +56,34 @@ python3 -m http.server 8000
 
 Then open the address it prints. Opening `index.html` straight from the file system works too, but offline support and installing need a server (`localhost` counts).
 
-## Windows desktop app
+## Desktop apps (Windows and Mac)
 
-Belong can be installed on a Windows PC as its own program.
+Belong can be installed on a Windows PC or a Mac as its own program. Both are on the [latest desktop release](https://github.com/zachismith/Belong-Worship-App/releases/tag/desktop-latest).
 
-1. Download **Belong-Setup.exe** from the [latest Windows release](https://github.com/zachismith/Belong-Worship-App/releases/tag/desktop-latest).
+### Windows
+
+1. Download [**Belong-Setup.exe**](https://github.com/zachismith/Belong-Worship-App/releases/download/desktop-latest/Belong-Setup.exe).
 2. Double-click it. Windows may say "Windows protected your PC" because the installer isn't code-signed: click **More info**, then **Run anyway**.
 3. Belong installs for your user account (no admin needed), adds a Belong icon to the Desktop and Start menu, and opens.
 
-The app's files are packaged inside the program, so it runs with no web server. PDF import downloads its PDF reader the first time it is used, so that step needs an internet connection. Uninstall from Windows Settings, Apps.
+Uninstall from Windows Settings, Apps.
 
-The installer is built by GitHub Actions (`.github/workflows/desktop.yml`) on every change to `main`. To run the desktop app from source: `cd desktop && npm install && npm start`.
+### Mac
+
+One download runs natively on Apple Silicon and Intel Macs, on macOS 12 (Monterey) or later.
+
+1. Download [**Belong.dmg**](https://github.com/zachismith/Belong-Worship-App/releases/download/desktop-latest/Belong.dmg) and open it.
+2. Drag **Belong** onto the **Applications** folder in the window that appears, then eject the Belong disk.
+3. Open Belong from Applications. The first time, macOS says it can't verify Belong, because the app isn't signed with a paid Apple developer account. Click **Done** (not Move to Trash).
+4. Open **System Settings**, **Privacy & Security**, scroll down to the message that Belong was blocked, click **Open Anyway**, and confirm with your password or Touch ID. On macOS 14 (Sonoma) or earlier you can instead right-click Belong in Applications, choose **Open**, then **Open** again.
+
+After that Belong opens normally. A new download may ask once more the first time it opens. Closing the window leaves Belong in the Dock, as Mac apps do; quit with **Belong**, **Quit Belong** (⌘Q). To update, download the new Belong.dmg and drag it into Applications again, replacing the old copy. Your songs stay put. Uninstall by dragging Belong from Applications to the Trash.
+
+### Both
+
+The app's files are packaged inside the program, so it runs with no web server. PDF import downloads its PDF reader the first time it is used, so that step needs an internet connection. Google sign-in opens the Belong website in your normal browser and hands the sign-in back to the app (see Sign-in and team sync above).
+
+Both are built by GitHub Actions (`.github/workflows/desktop.yml`) on every change to `main`: Windows on a Windows runner, Mac on a macOS runner as one universal app. To run the desktop app from source: `cd desktop && npm install && npm start`.
 
 ## Website (GitHub Pages)
 
@@ -74,7 +91,7 @@ The installer is built by GitHub Actions (`.github/workflows/desktop.yml`) on ev
 
 One-time setup: in the repo go to **Settings**, **Pages**, and under **Build and deployment** set **Source** to **GitHub Actions**. Then run the workflow from the **Actions** tab (or push to `main`). GitHub Pages on a private repository needs a paid GitHub plan; on the free plan the repository has to be public.
 
-The site also runs the browser half of the Windows app's Google sign-in.
+The site also runs the browser half of the desktop apps' Google sign-in.
 
 ## Install on a phone
 
@@ -98,8 +115,8 @@ The site also runs the browser half of the Windows app's Google sign-in.
 | `js/glyphs.js` | Sampled Arial letter outlines for reading SongSelect PDFs |
 | `sw.js`, `manifest.webmanifest` | Offline cache and install settings |
 | `icons/` | App icons made from the Belong logo |
-| `desktop/` | Windows desktop app (Electron): `main.js` opens the app in its own window and runs Google sign-in through the browser; `preload.js` connects the two; `copy-web.js` packages the web files |
-| `.github/workflows/desktop.yml` | Builds the Windows installer and publishes it to the latest release |
+| `desktop/` | Windows and Mac desktop app (Electron): `main.js` opens the app in its own window and runs Google sign-in through the browser; `preload.js` connects the two; `copy-web.js` packages the web files |
+| `.github/workflows/desktop.yml` | Builds the Windows installer and the Mac app and publishes them to the latest release |
 | `.github/workflows/pages.yml` | Publishes the web app to GitHub Pages |
 
 ## Next steps

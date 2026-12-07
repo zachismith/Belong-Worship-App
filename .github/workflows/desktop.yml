@@ -1,8 +1,10 @@
-name: Windows desktop app
+name: Desktop apps (Windows and Mac)
 
-# Builds the Belong installer for Windows.
-# Every run keeps the installer as a downloadable artifact; runs on main also publish it
-# to the "Belong for Windows (latest)" release, which has a fixed download link.
+# Builds the Belong installer for Windows and the Belong app for Mac.
+# Every run keeps both as downloadable artifacts; runs on main also publish them
+# to the "Belong desktop apps (latest)" release, which has fixed download links:
+#   .../releases/download/desktop-latest/Belong-Setup.exe
+#   .../releases/download/desktop-latest/Belong.dmg
 on:
   push:
     branches: [main]
@@ -14,8 +16,15 @@ on:
 permissions:
   contents: write
 
+env:
+  RELEASE_TITLE: Belong desktop apps (latest)
+  RELEASE_NOTES: |
+    **Windows:** download Belong-Setup.exe and double-click it to install Belong. It adds Belong to your Desktop and Start menu. If Windows says "Windows protected your PC", click More info, then Run anyway.
+
+    **Mac** (Apple Silicon or Intel, macOS 12 or later): download Belong.dmg, open it, and drag Belong into Applications. The first time you open it, macOS says it can't check Belong for malicious software, because the app isn't signed with a paid Apple developer account. Click Done, then open System Settings, Privacy & Security, scroll down to "Belong was blocked", click Open Anyway, and confirm. After that it opens normally.
+
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
     defaults:
       run:
@@ -39,8 +48,49 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view desktop-latest >/dev/null 2>&1 || \
-            gh release create desktop-latest --title "Belong for Windows (latest)" \
-              --notes "Download Belong-Setup.exe and double-click it to install Belong. It adds Belong to your Desktop and Start menu."
+          gh release create desktop-latest --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES" 2>/dev/null || \
+            gh release edit desktop-latest --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES"
           cp dist/Belong-Setup-*.exe dist/Belong-Setup.exe
           gh release upload desktop-latest dist/Belong-Setup.exe --clobber
+
+  mac:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      # One app that runs natively on both Apple Silicon and Intel Macs. It is ad-hoc signed (no Apple developer account),
+      # which Apple Silicon needs to run it at all. electron-builder skips signing on pull requests unless told otherwise;
+      # ad-hoc signing uses no certificate or secret, so it is safe to do there too.
+      - run: npm run dist:mac
+        env:
+          CSC_FOR_PULL_REQUEST: 'true'
+      - name: Check the app
+        run: |
+          app=$(find dist -maxdepth 2 -name 'Belong.app' -type d | head -1)
+          lipo -archs "$app/Contents/MacOS/Belong"
+          codesign --verify --deep --strict "$app" && echo "Signature OK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Belong-mac
+          path: desktop/dist/Belong-*.dmg
+      - name: Publish to the latest release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The Windows job may be creating the release at the same moment, so wait for it if needed.
+          for i in 1 2 3 4 5 6; do
+            gh release view desktop-latest >/dev/null 2>&1 && break
+            gh release create desktop-latest --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES" 2>/dev/null && break
+            sleep 10
+          done
+          cp dist/Belong-*.dmg dist/Belong.dmg
+          gh release upload desktop-latest dist/Belong.dmg --clobber

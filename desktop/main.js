@@ -1,4 +1,4 @@
-// Belong desktop app: shows the web app (copied into ./web at build time) in its own window.
+// Belong desktop app (Windows and Mac): shows the web app (copied into ./web at build time) in its own window.
 // Files are served from a private belong:// address so songs saved in the app stay put between launches.
 const { app, BrowserWindow, protocol, net, shell, Menu, ipcMain } = require('electron');
 const path = require('path');
@@ -21,7 +21,7 @@ if (!app.requestSingleInstanceLock()) {
   let win = null;
 
   app.on('second-instance', () => {
-    if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+    if (win) { if (win.isMinimized()) win.restore(); win.focus(); } else if (app.isReady()) createWindow();
   });
 
   const createWindow = () => {
@@ -81,6 +81,7 @@ if (!app.requestSingleInstanceLock()) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
           .end(page('You are signed in', 'You can close this tab and go back to Belong.'));
         if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+        app.focus({ steal: true });
         endSignIn(idToken || accessToken ? { idToken, accessToken } : null);
       });
       server.on('error', reject);
@@ -100,13 +101,18 @@ if (!app.requestSingleInstanceLock()) {
       if (!file.startsWith(WEB + path.sep)) return new Response('Not found', { status: 404 });
       return net.fetch(pathToFileURL(file).toString());
     });
+    const mac = process.platform === 'darwin';
     Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { label: 'File', submenu: [{ role: 'quit' }] },
+      // On a Mac the first menu is the app's own (About, Hide, Quit); Windows gets a File menu instead.
+      mac ? { role: 'appMenu' } : { label: 'File', submenu: [{ role: 'quit' }] },
       { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-      { label: 'View', submenu: [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] }
+      { label: 'View', submenu: [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+      ...(mac ? [{ role: 'windowMenu' }] : [])
     ]));
     createWindow();
   });
 
-  app.on('window-all-closed', () => app.quit());
+  // On a Mac, closing the window leaves Belong running in the Dock, as Mac apps do; clicking the Dock icon opens it again.
+  app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+  app.on('activate', () => { if (!win && app.isReady()) createWindow(); });
 }
