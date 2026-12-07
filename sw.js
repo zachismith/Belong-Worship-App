@@ -1,5 +1,5 @@
 /* Offline support: the app's own files are cached on install; fonts and the PDF reader are cached the first time they load. */
-const VERSION = 'belong-v6';
+const VERSION = 'belong-v7';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/chordpro.js', 'js/glyphs.js', 'js/pdf-import.js', 'js/app.js', 'js/firebase.js', 'js/sync.js',

@@ -31,7 +31,7 @@ const KINDS={
   // title and date are only sent when they say something, so Sunday records look the same as before.
   services:{all:()=>Object.entries(st().services).map(([id,r])=>({...r,_id:id})),id:r=>r._id,
     pick:r=>({team:(r.team||[]).map(t=>({name:String(t.name||''),role:String(t.role||'')})),songs:(r.songs||[]).map(e=>({id:String(e.id),key:e.key||null})),notes:String(r.notes||''),updated:+r.updated||0,
-      ...(r.title?{title:String(r.title)}:{}),...(r.date&&r.date!==r._id?{date:String(r.date)}:{})}),
+      ...(r.title?{title:String(r.title)}:{}),...(r.removed?{removed:true}:{}),...(r.date&&r.date!==r._id?{date:String(r.date)}:{})}),
     put(id,d){st().services[id]={date:id,...d}},
     del(id){delete st().services[id]}}
 };
