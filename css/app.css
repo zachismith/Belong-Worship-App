@@ -297,6 +297,36 @@ body.noside .sidebtn .arr{transform:rotate(180deg);transform-origin:12.25px 10px
 .nextsong .b{height:auto;min-height:44px;padding:8px 14px}
 .note{font-size:13px;color:var(--mute);padding:14px max(4vw,16px) 24px;margin:0}
 
+/* full screen: the chart alone, sized (and split into columns) so the whole song fits without scrolling.
+   --fsfit and --fcols are worked out in js/app.js (fitFull) by trying sizes until the chart fits. */
+.fsbar,.asbar{display:none}
+body.fs .top,body.fs aside,body.fs .grip,body.fs .tbar,body.fs .tagrow,body.fs .note,body.fs #view .nextsong,body.fs #view .plannotes,body.fs .tabs{display:none!important}
+body.fs #view{position:fixed;inset:0;z-index:6;padding:0;background:var(--bg);overflow:hidden}
+body.fs #view .sheet{font-size:var(--fsfit,16px);border:0;border-radius:0;box-shadow:none;background:none;max-width:none;
+  padding:max(.8em,env(safe-area-inset-top)) max(1.1em,env(safe-area-inset-right)) max(.6em,env(safe-area-inset-bottom)) max(1.1em,env(safe-area-inset-left))}
+body.fs #view .sheet .body{column-count:var(--fcols,1);column-gap:2.2em;column-rule:1px solid var(--rule)}
+body.fs .head{gap:.4em 1.2em;padding:0 var(--fsbarw,44px) .45em 0;margin-bottom:.8em;border-bottom-width:.1em}
+body.fs .head h1{font-size:1.65em}
+body.fs .head p{font-size:.75em;margin-top:.2em}
+body.fs .meta{gap:.3em}
+body.fs .meta div{min-width:0;padding:.15em .55em;border-radius:.5em}
+body.fs .meta small{font-size:.6em}
+body.fs .meta b{font-size:.95em}
+body.fs .sec{margin-bottom:.9em}
+body.fs .copy{margin-top:.6em;padding-top:.4em;font-size:.6em}
+body.fs .fsbar{display:flex;gap:6px;position:fixed;z-index:7;top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));opacity:.6;transition:opacity .15s}
+body.fs .fsbar:hover,body.fs .fsbar:focus-within{opacity:1}
+.fsbar .b{width:40px;padding:0;font-size:20px}
+.fsbtn svg{display:block}
+
+/* autoscroll (phones): a small bar above the bottom tabs to start, pause and set the speed */
+.asbar{align-items:center;gap:4px;padding:5px;border-radius:15px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(10px);border:1px solid var(--rule);box-shadow:var(--lift),0 10px 24px -10px var(--shade)}
+.asbar .b{height:44px;min-width:44px;font-size:20px;padding:0 10px}
+.asplay{font-size:15px!important;gap:7px}
+.asplay .pause,.asplay[aria-pressed=true] .play{display:none}
+.asplay[aria-pressed=true] .pause{display:block}
+.asbar output{min-width:30px;text-align:center;font:700 18px Archivo Narrow,sans-serif;color:var(--chord)}
+
 /* editor */
 #ed{position:fixed;inset:0;z-index:5;background:var(--bg);display:none;grid-template-rows:auto auto auto minmax(0,1fr)}
 #ed.on{display:grid}
@@ -381,6 +411,12 @@ body.pg-song .plannotes{display:block;margin:16px 0 0;padding:16px 18px;border:1
 #ed[data-tab=preview] #src{display:none}
 .toast{bottom:86px}
 }
+@media(max-width:860px){
+body.pg-song.chart:not(.fs) .asbar{display:flex;position:fixed;right:max(10px,env(safe-area-inset-right));bottom:calc(74px + env(safe-area-inset-bottom));z-index:4}
+body.pg-song.chart main{padding-bottom:calc(140px + env(safe-area-inset-bottom))}
+body.pg-song.chart .toast{bottom:146px}
+}
+@media(max-width:520px){.fsbtn span{display:none}.fsbtn{padding:0 10px}}
 @media(max-width:520px){.tbar{gap:8px}.grp>span{display:none}.head{gap:12px}.meta div{min-width:54px;padding:4px 8px}#view{padding:10px 8px 0}.sheet{padding:20px 14px 28px}.hero{grid-template-columns:minmax(0,1fr);padding:18px}.hero .cal{display:none}.wrap{padding-top:20px}.srow{grid-template-columns:18px minmax(0,1fr) auto auto auto}.srow .up{display:none}}
 @media(prefers-reduced-motion:reduce){.toast,a.card{transition:none}}
-@media print{.top,aside,.tbar,.tagrow,.note,.nextsong{display:none!important}body{display:block;overflow:visible;background:#fff}main{overflow:visible}#view{padding:0}#view .sheet{border:0;box-shadow:none;background:none}.card::before{display:none}}
+@media print{.top,aside,.tbar,.tagrow,.note,.nextsong,.asbar,.fsbar{display:none!important}body{display:block;overflow:visible;background:#fff}main{overflow:visible}#view{padding:0}#view .sheet{border:0;box-shadow:none;background:none}.card::before{display:none}}

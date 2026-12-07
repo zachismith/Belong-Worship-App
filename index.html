@@ -51,10 +51,18 @@
     <button class="b" id="num" type="button" title="Nashville numbers">1‑4‑5</button>
     <div class="grp"><button class="b" id="sm" type="button" aria-label="Smaller text">A−</button><button class="b" id="lg" type="button" aria-label="Larger text">A+</button></div>
     <button class="b colsbtn" id="cols" type="button">2 columns</button>
-    <button class="b primary push" id="edit" type="button">Edit</button>
+    <button class="b fsbtn push" id="fs" type="button" title="Full screen (F)"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Full screen</span></button>
+    <button class="b primary" id="edit" type="button">Edit</button>
   </div>
   <div class="tagrow" id="tagrow"></div>
   <div id="view"></div>
+  <div class="fsbar" id="fsbar" aria-label="Full screen controls"></div>
+  <div class="asbar" id="asbar" role="group" aria-label="Autoscroll">
+    <button class="b asplay" id="asplay" type="button" aria-pressed="false"><svg class="play" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M6 4.2v11.6L15.5 10z" fill="currentColor"/></svg><svg class="pause" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M5.5 4h3v12h-3zM11.5 4h3v12h-3z" fill="currentColor"/></svg><span id="aslbl">Scroll</span></button>
+    <button class="b" id="asdn" type="button" aria-label="Scroll slower">−</button>
+    <output id="asv" aria-label="Scroll speed" title="Scroll speed">4</output>
+    <button class="b" id="asup" type="button" aria-label="Scroll faster">+</button>
+  </div>
   <p class="note">Sample songs are public-domain hymns with chords arranged for this demo. Sign in to share songs, tags and service plans with the team on every device.</p>
   </section>
 </main>
