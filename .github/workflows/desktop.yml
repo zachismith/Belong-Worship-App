@@ -66,8 +66,12 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
-      # One app that runs natively on both Apple Silicon and Intel Macs. It is ad-hoc signed (no Apple developer account).
+      # One app that runs natively on both Apple Silicon and Intel Macs. It is ad-hoc signed (no Apple developer account),
+      # which Apple Silicon needs to run it at all. electron-builder skips signing on pull requests unless told otherwise;
+      # ad-hoc signing uses no certificate or secret, so it is safe to do there too.
       - run: npm run dist:mac
+        env:
+          CSC_FOR_PULL_REQUEST: 'true'
       - name: Check the app
         run: |
           app=$(find dist -maxdepth 2 -name 'Belong.app' -type d | head -1)
