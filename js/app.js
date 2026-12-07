@@ -448,11 +448,14 @@ function drawSong(){
   const s=songById(cur);
   if(!s){$('view').innerHTML=day?`<article class="sheet"><p>No songs have been picked for ${esc(svcName(day))} yet.</p><p><a class="b primary" href="#d-${day}">${canEdit()?'Plan service':'View plan'}</a></p></article>`
       :'<article class="sheet"><p>Pick a song from the list, or create a new one.</p></article>';
-    $('tagrow').innerHTML='';$('back').href=day?'#d-'+day:'#songs';$('back').textContent=day?'‹ Service':'‹ Songs';return}
+    $('tagrow').innerHTML='';$('back').href=day?'#d-'+day:'#songs';$('back').textContent=day?'‹ Service':'‹ Songs';
+    document.body.classList.remove('chart');asStop();drawFsBar(null,null);fitFull();return}
+  document.body.classList.add('chart');
   const p=store.prefs,off=curOff(),m=songMeta(s),ki=keyOfSong(s);
   document.documentElement.style.setProperty('--fs',p.fs+'px');
-  let nav='',pn='';
+  let nav='',pn='',fa=null,fb=null;
   if(day){const n=(svc(day).notes||'').trim();if(n)pn=`<section class="plannotes" aria-label="Plan notes"><h3>Notes</h3><p>${esc(n)}</p></section>`;const l=setSongs(svc(day)),i=l.findIndex(e=>e.id===cur),a=l[i-1],b=l[i+1],t=e=>esc(songMeta(songById(e.id)).title||'Untitled');
+    fa=a&&{href:`#d-${day}/s-${esc(a.id)}`,t:t(a)};fb=b&&{href:`#d-${day}/s-${esc(b.id)}`,t:t(b)};
     nav=`<nav class="nextsong" aria-label="Service songs">${a?`<a class="b" href="#d-${day}/s-${esc(a.id)}">‹ ${t(a)}</a>`:'<span></span>'}${b?`<a class="b primary" href="#d-${day}/s-${esc(b.id)}">Next: ${t(b)} ›</a>`:''}</nav>`}
   $('view').innerHTML=render(s.src,{off,mode:p.mode,num:p.num,cols:p.cols,capo:capoOf(curEntry())||''})+nav+pn;
   $('key').innerHTML=ki?Array.from({length:12},(_,i)=>{const sh=norm(i-ki.r);return`<option value="${sh}" ${sh===norm(off)?'selected':''}>${keyName(i,ki.minor)}</option>`}).join(''):'<option>No key</option>';
@@ -460,7 +463,7 @@ function drawSong(){
   $('m-ch').setAttribute('aria-pressed',p.mode!=='ly');$('m-ly').setAttribute('aria-pressed',p.mode==='ly');
   $('num').setAttribute('aria-pressed',!!p.num);$('cols').setAttribute('aria-pressed',!!p.cols);
   $('back').href=day?'#d-'+day:'#songs';$('back').textContent=day?'‹ Service':'‹ Songs';
-  drawTagRow();
+  drawTagRow();drawFsBar(fa,fb);fitFull();
   document.title=(m.title||'Untitled')+' · Belong'}
 function drawTagRow(adding){
   const s=songById(cur);if(!s)return;
@@ -498,6 +501,7 @@ function route(){
   else if(h==='services'||h==='sundays'){page='services';if(h==='sundays')history.replaceState(null,'','#services')}
   else if(h==='users')page='users';
   else page='home';
+  asStop();if(page!=='song'&&isFs())setFs(false);
   const B=document.body.classList;for(const p of PAGES)B.toggle('pg-'+p,p===page);B.toggle('inday',page==='song'&&!!day);
   if(page!=='services')adding=false;
   const tab=page==='song'?(day?'services':'songs'):page==='day'?'services':page;
@@ -557,6 +561,88 @@ $('grip').addEventListener('dblclick',()=>{store.prefs.sidew=300;applySideW();pe
 const fitChart=()=>{const w=$('view').clientWidth;if(!w)return;const f=Math.max(.85,Math.min(1.5,w/(store.prefs.cols?1500:820)));
   document.documentElement.style.setProperty('--fit',f.toFixed(3))};
 if(window.ResizeObserver)new ResizeObserver(fitChart).observe($('view'));
+
+/* Keep the screen on while a chart is scrolling by itself or shown full screen (where the device allows it) */
+let wakeLock=null;
+const wakeSync=async()=>{const want=as.on||isFs();
+  try{if(want&&!wakeLock&&navigator.wakeLock&&document.visibilityState==='visible'){wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>{wakeLock=null})}
+    else if(!want&&wakeLock){const w=wakeLock;wakeLock=null;await w.release()}}catch(e){}};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')wakeSync()});
+
+/* Full screen: the chart alone, as large as it can be while the whole song fits on the screen. Uses the browser's
+   own full screen where it has one (computers, Android, the desktop app); on iPhone it fills the window instead. */
+const isFs=()=>document.body.classList.contains('fs');
+const fsEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
+function setFs(on){
+  if(on===isFs())return;
+  const B=document.body.classList,m=$('main');
+  if(on){setFs.y=m.scrollTop;asStop();B.add('fs');
+    const r=document.documentElement,req=r.requestFullscreen||r.webkitRequestFullscreen;
+    if(req&&!fsEl())try{const p=req.call(r);p&&p.catch&&p.catch(()=>{})}catch(e){}
+    fitFull();$('fsx')?.focus({preventScroll:true})}
+  else{B.remove('fs');const ex=document.exitFullscreen||document.webkitExitFullscreen;
+    if(fsEl()&&ex)try{const p=ex.call(document);p&&p.catch&&p.catch(()=>{})}catch(e){}
+    m.scrollTop=setFs.y||0;fitChart();$('fs').focus({preventScroll:true})}
+  $('fs').setAttribute('aria-pressed',on);wakeSync()}
+const fsLeft=()=>{if(!fsEl()&&isFs())setFs(false)};
+document.addEventListener('fullscreenchange',fsLeft);document.addEventListener('webkitfullscreenchange',fsLeft);
+$('fs').onclick=()=>setFs(!isFs());
+/* Exit, plus the previous and next song when the chart is part of a service */
+function drawFsBar(a,b){
+  $('fsbar').innerHTML=(a?`<a class="b" href="${a.href}" data-go="prev" aria-label="Previous song: ${a.t}" title="${a.t}">‹</a>`:'')
+    +(b?`<a class="b" href="${b.href}" data-go="next" aria-label="Next song: ${b.t}" title="Next: ${b.t}">›</a>`:'')
+    +`<button class="b" type="button" id="fsx" aria-label="Exit full screen" title="Exit full screen (Esc)">×</button>`;
+  document.documentElement.style.setProperty('--fsbarw',(46*$('fsbar').children.length)+'px')}
+$('fsbar').addEventListener('click',e=>{if(e.target.closest('#fsx'))setFs(false)});
+/* Try text sizes and 1 to 4 columns, and keep the largest text that fits the screen. Another column has to make the
+   text clearly bigger to be worth it, so short songs stay in one column. Layouts where no lyric line has to wrap
+   are preferred, unless that would make the text a lot smaller. */
+function fitFull(){
+  if(!isFs())return;
+  const v=$('view'),sh=v.querySelector('.sheet'),R=document.documentElement.style;if(!sh)return;
+  const H=v.clientHeight,W=v.clientWidth;if(!H||!W)return;
+  const lines=[...sh.querySelectorAll('.wc')];
+  const wraps=()=>lines.some(l=>l.lastElementChild&&l.lastElementChild.offsetTop>l.firstElementChild.offsetTop+2);
+  const fits=whole=>sh.offsetHeight<=H&&sh.scrollWidth<=sh.clientWidth+1&&(!whole||!wraps());
+  const maxC=Math.max(1,Math.min(4,Math.floor(W/240)));
+  const search=whole=>{let best=null;
+    for(let c=1;c<=maxC;c++){R.setProperty('--fcols',c);let lo=6,hi=Math.max(8,Math.min(72,H/5));
+      R.setProperty('--fsfit',hi+'px');if(fits(whole))lo=hi;
+      else{R.setProperty('--fsfit',lo+'px');if(whole&&!fits(true))continue;
+        for(let i=0;i<10&&hi-lo>.25;i++){const mid=(lo+hi)/2;R.setProperty('--fsfit',mid+'px');if(fits(whole))lo=mid;else hi=mid}}
+      if(!best||lo>best.f*1.06)best={f:lo,c}}
+    return best};
+  const any=search(false),whole=search(true),best=whole&&whole.f>=any.f*.75?whole:any;
+  R.setProperty('--fcols',best.c);R.setProperty('--fsfit',(Math.floor(best.f*4)/4)+'px')}
+let fitT=0;const fitSoon=()=>{cancelAnimationFrame(fitT);fitT=requestAnimationFrame(fitFull)};
+addEventListener('resize',fitSoon);
+document.fonts?.ready?.then(fitSoon);document.fonts?.addEventListener?.('loadingdone',fitSoon);
+
+/* Autoscroll (phones): moves the chart up at a steady speed. Speed 1 to 15, remembered on this device; the speed
+   grows with the text size so the same number feels the same at any size. Holding a finger on the chart pauses it. */
+const as={on:false,last:0,acc:0,raf:0,hold:false};
+const asSpeed=()=>Math.max(1,Math.min(15,Math.round(store.prefs.asp||4)));
+const asPx=()=>{const sh=$('view').querySelector('.sheet'),f=sh?parseFloat(getComputedStyle(sh).fontSize)||19:19;return asSpeed()*f*.24};
+function asTick(t){
+  if(!as.on)return;
+  const m=$('main'),dt=as.last?Math.min(100,t-as.last):0;as.last=t;
+  if(!as.hold){as.acc+=asPx()*dt/1000;const step=Math.floor(as.acc);
+    if(step>=1){as.acc-=step;const y=m.scrollTop;m.scrollTop=y+step;
+      if(m.scrollTop<=y&&m.scrollTop+m.clientHeight>=m.scrollHeight-2){asStop();toast('End of the chart');return}}}
+  as.raf=requestAnimationFrame(asTick)}
+function asStart(){const m=$('main');
+  if(m.scrollTop+m.clientHeight>=m.scrollHeight-2)m.scrollTop=0;
+  as.on=true;as.last=0;as.acc=0;cancelAnimationFrame(as.raf);as.raf=requestAnimationFrame(asTick);asDraw();wakeSync()}
+function asStop(){if(!as.on)return;as.on=false;cancelAnimationFrame(as.raf);asDraw();wakeSync()}
+function asDraw(){$('asplay').setAttribute('aria-pressed',as.on);$('aslbl').textContent=as.on?'Pause':'Scroll';
+  $('asv').textContent=asSpeed();$('asdn').disabled=asSpeed()<=1;$('asup').disabled=asSpeed()>=15}
+const asSet=d=>{store.prefs.asp=Math.max(1,Math.min(15,asSpeed()+d));saveLocal();asDraw()};
+$('asplay').onclick=()=>as.on?asStop():asStart();
+$('asdn').onclick=()=>asSet(-1);$('asup').onclick=()=>asSet(1);
+$('main').addEventListener('touchstart',e=>{if(as.on&&!e.target.closest('#asbar'))as.hold=true},{passive:true});
+const asLet=()=>{as.hold=false;as.last=0};
+$('main').addEventListener('touchend',asLet,{passive:true});$('main').addEventListener('touchcancel',asLet,{passive:true});
+asDraw();
 $('q').oninput=e=>{q=e.target.value.trim().toLowerCase();drawList()};
 
 /* chords-over-lyrics text (two-line style) -> inline ChordPro */
@@ -620,7 +706,7 @@ $('tools').onclick=e=>{const b=e.target.closest('button');if(!b)return;
 $('tools').onchange=e=>{if(e.target.id!=='ekey')return;const by=+e.target.value;if(!by)return;
   const a=$('src'),v=transposeSrc(a.value,by);a.focus();a.select();if(!document.execCommand?.('insertText',false,v))a.value=v;a.setSelectionRange(0,0);a.scrollTop=0;edDraw();toast('Song moved to '+parse(v).meta.key)};
 let edT;$('src').oninput=()=>{clearTimeout(edT);edT=setTimeout(edDraw,120)};
-$('edit').onclick=()=>{const s=store.songs.find(z=>z.id===cur);if(s)openEd(s.id,s.src)};
+$('edit').onclick=()=>{asStop();const s=store.songs.find(z=>z.id===cur);if(s)openEd(s.id,s.src)};
 $('newsong').onclick=()=>openEd(null,TEMPLATE);
 $('cancel').onclick=()=>{$('ed').classList.remove('on')};
 $('t-w').onclick=()=>{$('ed').dataset.tab='write'};
@@ -666,7 +752,12 @@ $('imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)re
     let t=await f.text();if(!t.includes('[')&&t.split('\n').some(isChordLine))t=convert(t);
     const k=withKey(/\{\s*(t|title)\s*:/i.test(t)?t:nameTitle+t);openEd(null,k.src);if(k.guessed)toast(`No key in the file, so it is set to ${k.guessed} from the chords.`)}
   catch(err){toast(err&&err.message&&/load the PDF/.test(err.message)?err.message:'Could not read that file.')}};
-document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='\\'&&page==='song'&&!$('ed').classList.contains('on')){e.preventDefault();$('side').click();return}if($('ed').classList.contains('on')){if(e.key==='Escape')$('cancel').click();if((e.metaKey||e.ctrlKey)&&e.key==='s'){e.preventDefault();$('save').click()}}});
+document.addEventListener('keydown',e=>{
+  if(page==='song'&&!$('ed').classList.contains('on')&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||'')){
+    if(e.key==='f'||e.key==='F'){e.preventDefault();setFs(!isFs());return}
+    if(isFs()&&e.key==='Escape'){e.preventDefault();setFs(false);return}
+    if(isFs()&&(e.key==='ArrowRight'||e.key==='ArrowLeft'||e.key==='PageDown'||e.key==='PageUp')){const l=$('fsbar').querySelector(/Right|Down/.test(e.key)?'[data-go=next]':'[data-go=prev]');if(l){e.preventDefault();l.click()}return}}
+  if((e.metaKey||e.ctrlKey)&&e.key==='\\'&&page==='song'&&!$('ed').classList.contains('on')){e.preventDefault();$('side').click();return}if($('ed').classList.contains('on')){if(e.key==='Escape')$('cancel').click();if((e.metaKey||e.ctrlKey)&&e.key==='s'){e.preventDefault();$('save').click()}}});
 window.addEventListener('hashchange',route);
 route();
 /* What js/sync.js needs from the app */
