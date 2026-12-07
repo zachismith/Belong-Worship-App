@@ -217,7 +217,7 @@ const persist=()=>{saveLocal();window.BelongSync?.changed()};
 /* View-only team members (signed in, not an editor) can't change shared songs or plans */
 const canEdit=()=>!document.body.classList.contains('ro');
 const now=()=>Date.now();
-let cur=null,editing=null,q='',ftags=[],page='home',day=null,dayEdit=false,shown=5,pick='',adding=false,editNext=null;
+let cur=null,editing=null,q='',ftags=[],page='home',rmArm=null,day=null,dayEdit=false,shown=5,pick='',adding=false,editNext=null;
 
 /* dates: every Sunday, worked out in the device's own time zone */
 const pad=n=>String(n).padStart(2,'0');
@@ -251,7 +251,7 @@ const keyLabel=(s,off)=>{const ki=keyOfSong(s);return ki?keyName(mod(ki.r+(off||
 const ROLES=['Worship leader','Vocals','Acoustic guitar','Electric guitar','Keys','Bass','Drums','Sound','Slides'];
 const isSun=id=>/^\d{4}-\d\d-\d\d$/.test(id);
 const svc=d=>store.services[d]?structuredClone(store.services[d]):{date:d,team:[],songs:[],notes:''};
-const svcSave=(d,s)=>{s.updated=now();if(isSun(d)&&!s.title&&!s.team.length&&!s.songs.length&&!(s.notes||'').trim())delete store.services[d];else store.services[d]=s;persist()};
+const svcSave=(d,s)=>{s.updated=now();if(isSun(d)&&!s.title&&!s.removed&&!s.team.length&&!s.songs.length&&!(s.notes||'').trim())delete store.services[d];else store.services[d]=s;persist()};
 const svcDate=id=>store.services[id]?.date||id.slice(0,10);
 const svcTitle=id=>(store.services[id]?.title||'').trim();
 /* What a service is called: its title, or for an untitled Sunday its date. svcSub is the date line under a title. */
@@ -260,12 +260,19 @@ const svcSub=id=>svcTitle(id)||!isSun(id)?longDate(svcDate(id)):'';
 const svcSort=id=>svcDate(id)+(isSun(id)?'0':'1'+id);
 const bySvc=(a,b)=>svcSort(a)<svcSort(b)?-1:svcSort(a)>svcSort(b)?1:0;
 const extras=()=>Object.keys(store.services).filter(k=>!isSun(k));
+/* A Sunday the team won't meet on can be removed: it keeps a record marked removed (with any plan it had, so it
+   can be restored) and drops out of every list. An added service is simply deleted. */
+const isGone=id=>!!store.services[id]?.removed;
+const removedSuns=()=>Object.keys(store.services).filter(isGone).sort();
+const removeSvc=id=>{if(isSun(id)){const s=svc(id);s.removed=true;svcSave(id,s)}else{delete store.services[id];persist()}};
+const restoreSvc=id=>{const s=svc(id);delete s.removed;svcSave(id,s)};
 /* The next n services, Sundays and added ones together, soonest first */
-const upcoming=n=>[...new Set([...sundays(n),...extras().filter(k=>daysTo(svcDate(k))>=0)])].sort(bySvc).slice(0,n);
-const pastSvcs=()=>Object.keys(store.services).filter(k=>daysTo(svcDate(k))<0).sort(bySvc).reverse();
-/* The service before or after this one: the Sundays either side, and any added service in between */
-const svcNear=(id,by)=>{const dt=svcDate(id),w=fromIso(dt).getDay();
-  const l=[...new Set([...extras(),addDays(dt,-(w||7)),addDays(dt,7-w),id])].sort(bySvc);return l[l.indexOf(id)+by]};
+const upcoming=n=>[...new Set([...sundays(n+removedSuns().length),...extras().filter(k=>daysTo(svcDate(k))>=0)])].filter(k=>!isGone(k)).sort(bySvc).slice(0,n);
+const pastSvcs=()=>Object.keys(store.services).filter(k=>!isGone(k)&&daysTo(svcDate(k))<0).sort(bySvc).reverse();
+/* The service before or after this one: the nearest Sundays either side that weren't removed, and any added service in between */
+const sunStep=(dt,by)=>{let d=dt;for(let i=0;i<600;i++){d=addDays(d,7*by);if(!isGone(d))break}return d};
+const svcNear=(id,by)=>{const dt=svcDate(id),w=fromIso(dt).getDay(),prev=sunStep(addDays(dt,7-(w||7)),-1),next=sunStep(addDays(dt,-w),1);
+  const l=[...new Set([...extras(),prev,next,id])].sort(bySvc);return l[l.indexOf(id)+by]};
 const newSvcId=date=>date+'-'+Math.random().toString(36).slice(2,8).padEnd(6,'0');
 const setSongs=s=>s.songs.filter(x=>songById(x.id));
 const planned=s=>s.team.some(t=>t.name)||setSongs(s).length>0;
@@ -289,13 +296,13 @@ const svcCard=id=>{const s=svc(id),d=svcDate(id),sub=svcSub(id),t=s.team.filter(
     <div class="scols"><div><h4>Worship team</h4>${t.length?`<ul class="tline">${t.map(x=>`<li><b>${esc(x.name)}</b>${x.role?` <span>${esc(x.role)}</span>`:''}</li>`).join('')}</ul>`:'<p class="muted">No one is on the team yet.</p>'}</div>
       <div><h4>Songs</h4>${setHtml(id,s,true)}</div></div>
     ${(s.notes||'').trim()?`<p class="snote">${esc(s.notes.trim())}</p>`:''}</div>
-    <div class="sgo">${svcPill(id)}<a class="b primary" href="${chartsHref(id)}">Go to charts</a><a class="b" href="#d-${id}">${canEdit()?'Plan service':'View plan'}</a></div></article>`};
+    <div class="sgo">${svcPill(id)}<a class="b primary" href="${chartsHref(id)}">Go to charts</a><a class="b" href="#d-${id}">${canEdit()?'Plan service':'View plan'}</a><button class="b quiet rmsvc" type="button" data-rm="${id}">${rmArm===id?'Tap again to remove':'Remove'}</button></div></article>`};
 
 /* pages */
 const T=$('pg-home');
 function drawHome(){
   const list=upcoming(6),d=list[0],s=svc(d),dt=svcDate(d),n=daysTo(dt),sub=svcSub(d),
-    plans=Object.keys(store.services).filter(k=>daysTo(svcDate(k))>=0&&planned(svc(k))).length;
+    plans=Object.keys(store.services).filter(k=>!isGone(k)&&daysTo(svcDate(k))>=0&&planned(svc(k))).length;
   T.innerHTML=`<div class="wrap">
     <div class="ph"><div><h1>Belong Worship</h1><p>Chord charts, songs and service plans for the worship team.</p></div></div>
     <div class="card hero">${cal(dt,true)}<div>
@@ -312,7 +319,7 @@ function drawHome(){
     </div></div>`}
 
 function drawServices(){
-  const up=upcoming(shown),past=pastSvcs(),nx=upcoming(1)[0];
+  const up=upcoming(shown),past=pastSvcs(),nx=upcoming(1)[0],gone=removedSuns().filter(k=>daysTo(k)>=0);
   $('pg-services').innerHTML=`<div class="wrap">
     <div class="ph"><div><h1>Services</h1><p>Who is on worship and what they are playing, every Sunday and every service you add.</p></div>${adding?'':'<div class="acts"><button class="b primary" type="button" id="addsvc">Add service</button></div>'}</div>
     ${adding?`<form class="card addsvc" id="svcform"><h3>Add a service</h3>
@@ -321,12 +328,17 @@ function drawServices(){
       <div class="acts"><button class="b" type="button" id="nscancel">Cancel</button><button class="b primary" type="submit">Add service</button></div></form>`:''}
     <div class="svclist">${up.map(svcCard).join('')}</div>
     <p style="text-align:center;margin-top:18px"><button class="b" type="button" id="more">Show more services</button></p>
-    ${past.length?`<details><summary class="sh" style="cursor:pointer">Past services (${past.length})</summary><div class="svclist">${past.map(svcCard).join('')}</div></details>`:''}</div>`;
+    ${past.length?`<details><summary class="sh" style="cursor:pointer">Past services (${past.length})</summary><div class="svclist">${past.map(svcCard).join('')}</div></details>`:''}
+    ${gone.length?`<details class="gone"><summary class="sh" style="cursor:pointer">Removed Sundays (${gone.length})</summary><div class="card gonelist">${gone.map(k=>`<div class="gonerow">${cal(k)}<div><b>${esc(svcName(k))}</b><small class="muted">${rel(k)}</small></div><button class="b restore" type="button" data-restore="${k}">Restore</button></div>`).join('')}</div></details>`:''}</div>`;
   if(adding)$('nstitle').focus()}
 $('pg-services').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.id==='more'){shown+=5;const y=$('main').scrollTop;drawServices();$('main').scrollTop=y}
   else if(b.id==='addsvc'){adding=true;drawServices()}
-  else if(b.id==='nscancel'){adding=false;drawServices()}});
+  else if(b.id==='nscancel'){adding=false;drawServices()}
+  else if(b.dataset.rm){const id=b.dataset.rm;const y=$('main').scrollTop;if(rmArm!==id){rmArm=id;drawServices();$('main').scrollTop=y;return}
+    rmArm=null;removeSvc(id);drawServices();$('main').scrollTop=y;toast(isSun(id)?'Sunday removed. Restore it at the bottom of the page.':'Service deleted')}
+  else if(b.dataset.restore){restoreSvc(b.dataset.restore);drawServices();toast('Sunday restored')}
+  if(!b.dataset.rm&&rmArm){rmArm=null}});
 $('pg-services').addEventListener('submit',e=>{e.preventDefault();
   const title=$('nstitle').value.trim().replace(/\s+/g,' '),date=$('nsdate').value;
   if(!title||!/^\d{4}-\d\d-\d\d$/.test(date))return;
@@ -363,7 +375,7 @@ function drawDay(){
     details=`<div class="card dcard full"><h3>Service</h3><div class="sdet">
       <label>Title<input class="inp" id="dtitle" value="${esc(s.title||'')}" placeholder="${isSun(d)?'Sunday service':'Service'}" maxlength="120" autocomplete="off"></label>
       ${isSun(d)?`<label>Date<span class="fixed">${esc(longDate(d))}</span></label>`:`<label>Date<input class="inp" id="ddate" type="date" value="${esc(svcDate(d))}" required></label>`}
-      ${isSun(d)?'':`<button class="b danger" type="button" id="ddel">${svcDelArm?'Tap again to delete':'Delete service'}</button>`}</div></div>`;
+      <button class="b danger" type="button" id="ddel">${svcDelArm?(isSun(d)?'Tap again to remove':'Tap again to delete'):(isSun(d)?'Remove this Sunday':'Delete service')}</button></div></div>`;
     team=s.team.map((t,i)=>`<div class="erow"><input class="inp" list="dl-people" data-i="${i}" data-f="name" value="${esc(t.name||'')}" placeholder="Name" aria-label="Name"><input class="inp" list="dl-roles" data-i="${i}" data-f="role" value="${esc(t.role||'')}" placeholder="Role" aria-label="Role"><button class="b" type="button" data-rmt="${i}" aria-label="Remove">×</button></div>`).join('')
       +`<button class="b" type="button" id="addp">+ Add person</button>`;
     const l=setSongs(s);
@@ -373,8 +385,8 @@ function drawDay(){
       +`<div class="picker"><input class="inp" id="pickq" type="search" placeholder="Find a song to add" value="${esc(pick)}" aria-label="Find a song to add"><div class="picks" id="picks"></div></div>`;
     notes=`<div class="card dcard full"><h3>Notes</h3><textarea class="inp" id="dnotes" placeholder="Theme, sermon series, run order, anything the team should know">${esc(s.notes||'')}</textarea></div>`}
   $('pg-day').innerHTML=`<div class="wrap">
-    <div class="dhead">${cal(dt,true)}<div class="t"><small>${rel(dt)}${sub?' · '+esc(sub):''}</small><h1>${esc(svcName(d))}</h1></div>
-      <div class="acts"><a class="b" href="#d-${pv}" aria-label="Previous service">‹</a><a class="b" href="#d-${nx}" aria-label="Next service">›</a>${ed?'':`<a class="b" href="${chartsHref(d)}">Go to charts</a>`}<button class="b primary" type="button" id="dedit">${ed?'Done':planned(s)?'Edit plan':'Plan this service'}</button></div></div>
+    <div class="dhead">${cal(dt,true)}<div class="t"><small>${isGone(d)?'Removed · ':''}${rel(dt)}${sub?' · '+esc(sub):''}</small><h1>${esc(svcName(d))}</h1></div>
+      <div class="acts"><a class="b" href="#d-${pv}" aria-label="Previous service">‹</a><a class="b" href="#d-${nx}" aria-label="Next service">›</a>${isGone(d)?'<button class="b primary" type="button" id="drestore">Restore this Sunday</button>':''}${ed?'':`<a class="b" href="${chartsHref(d)}">Go to charts</a>`}<button class="b${isGone(d)?'':' primary'}" type="button" id="dedit">${ed?'Done':planned(s)?'Edit plan':'Plan this service'}</button></div></div>
     <div class="dgrid">${details}<div class="card dcard"><h3>Worship team</h3>${team}</div><div class="card dcard"><h3>Songs</h3>${songs}</div>${notes}</div></div>`;
   if(ed)drawPicks()}
 function drawPicks(){
@@ -385,7 +397,9 @@ const dayEl=$('pg-day');let svcDelArm=false;
 const upd=f=>{const s=svc(day);f(s);svcSave(day,s)};
 dayEl.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;const D=b.dataset;
   if(b.id==='ddel'){if(!svcDelArm){svcDelArm=true;drawDay();return}
-    delete store.services[day];persist();svcDelArm=false;dayEdit=false;toast('Service deleted');location.hash='#services';return}
+    const sun=isSun(day);if(sun){dayEdit=false;upd(s=>{s.team=s.team.filter(t=>(t.name||'').trim());s.songs=setSongs(s)})}
+    removeSvc(day);svcDelArm=false;dayEdit=false;toast(sun?'Sunday removed. Restore it at the bottom of the Services page.':'Service deleted');location.hash='#services';return}
+  if(b.id==='drestore'){restoreSvc(day);toast('Sunday restored');drawDay();return}
   svcDelArm=false;
   if(b.id==='dedit'){if(dayEdit){upd(s=>{s.team=s.team.filter(t=>(t.name||'').trim());s.songs=setSongs(s);s.title=(s.title||'').trim().replace(/\s+/g,' ');if(!s.title)delete s.title});
       const s=svc(day);for(const t of s.team)if(!store.people.some(p=>p.name.toLowerCase()===t.name.toLowerCase()))store.people.push({id:'p'+now().toString(36)+Math.random().toString(36).slice(2,6),name:t.name,updated:now()});persist();toast('Plan saved')}

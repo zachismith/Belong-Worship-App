@@ -45,13 +45,15 @@ service cloud.firestore {
 
     // Service plans. A Sunday is keyed by its date (2026-12-13). A service added in the app is keyed by its
     // date plus a short suffix (2026-12-24-k3x9q2) and carries its own date; any service can have a title.
+    // A Sunday the team won't meet on is kept with removed: true, so it can be restored.
     match /services/{id} {
       allow read: if member();
       allow create, update: if editor() && id.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[a-z0-9]{1,20})?$')
-        && onlyKeys(['team', 'songs', 'notes', 'updated', 'title', 'date']) && stamped()
+        && onlyKeys(['team', 'songs', 'notes', 'updated', 'title', 'date', 'removed']) && stamped()
         && request.resource.data.team is list && request.resource.data.songs is list
         && request.resource.data.notes is string && request.resource.data.notes.size() < 20000
         && (!('title' in request.resource.data) || (request.resource.data.title is string && request.resource.data.title.size() <= 120))
+        && (!('removed' in request.resource.data) || request.resource.data.removed is bool)
         && (!('date' in request.resource.data) || (request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
       allow delete: if editor();
     }

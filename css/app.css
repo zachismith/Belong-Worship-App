@@ -180,6 +180,13 @@ h2.sh{font:800 15px/1.2 Archivo,sans-serif;text-transform:uppercase;letter-spaci
 .sgo{display:flex;flex-direction:column;gap:8px;align-items:stretch;min-width:150px}
 .sgo .pill{align-self:flex-end;margin-bottom:4px}
 .sgo .b{justify-content:center}
+.sgo .rmsvc{height:32px;border-color:transparent;background:none;box-shadow:none;color:var(--mute);font-size:14px;font-weight:600}
+.sgo .rmsvc:hover{color:#b3261e;background:var(--soft)}
+.gonelist{padding:6px 18px}
+.gonerow{display:flex;gap:14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--rule)}
+.gonerow:last-child{border:0}
+.gonerow>div:nth-child(2){flex:1;display:grid}
+.gonerow .cal{width:46px}.gonerow .cal b{font-size:19px}
 .addsvc{padding:20px 22px;margin-bottom:16px;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:12px 14px;align-items:end}
 .addsvc h3{grid-column:1/-1;margin:0;font:700 13px Archivo,sans-serif;text-transform:uppercase;letter-spacing:.08em;color:var(--mute)}
 .addsvc label,.sdet label{display:grid;gap:5px;font-weight:600;font-size:14px}
@@ -336,7 +343,7 @@ body.noside .sidebtn .arr{transform:rotate(180deg);transform-origin:12.25px 10px
 .deskin .card{max-width:420px;padding:30px;text-align:center;display:grid;gap:12px;justify-items:center}
 .deskin h2{margin:0;font:800 22px Archivo,sans-serif}.deskin p{margin:0}
 /* view-only team members: nothing that changes shared songs or plans */
-body.ro #newsong,body.ro #lnew,body.ro label[for=imp],body.ro #edit,body.ro #addtag,body.ro .tagrow .x,body.ro #dedit,body.ro #addsvc,body.ro #ddel{display:none!important}
+body.ro #newsong,body.ro #lnew,body.ro label[for=imp],body.ro #edit,body.ro #addtag,body.ro .tagrow .x,body.ro #dedit,body.ro #addsvc,body.ro #ddel,body.ro .rmsvc,body.ro .restore,body.ro #drestore{display:none!important}
 @media(max-width:720px){.uform{grid-template-columns:minmax(0,1fr) auto}.urow{grid-template-columns:minmax(0,1fr) auto;gap:8px 14px}.urow .b{grid-column:2}.acctpop{top:58px}}
 
 @media(max-width:860px){
