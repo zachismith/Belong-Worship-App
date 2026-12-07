@@ -332,6 +332,9 @@ body.noside .sidebtn .arr{transform:rotate(180deg);transform-origin:12.25px 10px
 .acctpop .sync{display:flex;gap:8px;align-items:center;font-weight:600}
 .acctpop .acts{display:flex;gap:8px;flex-wrap:wrap}
 .acctpop .acts a{text-decoration:none;color:inherit}
+.acctpop .mailf{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:0 0 12px}
+.acctpop .or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:13px;margin:12px 0}
+.acctpop .or::before,.acctpop .or::after{content:"";flex:1;border-top:1px solid var(--rule)}
 .err{color:light-dark(#b02a25,#ff8a84);font-weight:600}
 .err:empty{display:none}
 .ucard{padding:18px 20px;margin-bottom:18px}

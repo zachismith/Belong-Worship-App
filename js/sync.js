@@ -1,9 +1,9 @@
-/* Sign-in and team sync, with Firebase (Google sign-in and Firestore).
-   Signed out, the app works as before from this device's own copy. Signed in with an approved Google account,
+/* Sign-in and team sync, with Firebase (Google sign-in or an emailed sign-in link, and Firestore).
+   Signed out, the app works as before from this device's own copy. Signed in with an approved email address,
    songs, people and service plans are shared through Firestore and stay up to date live on every device.
    Firestore keeps its own offline copy, so changes made offline are sent when the connection is back.
-   Who may sign in, and whether they can edit, is kept in Firestore's users collection, one document per Google
-   email. Admins manage it on the Users page (#users). firestore.rules enforces the same on the server. */
+   Who may sign in, and whether they can edit, is kept in Firestore's users collection, one document per
+   email address (Google or emailed link, whichever the person uses). Admins manage it on the Users page (#users). firestore.rules enforces the same on the server. */
 (()=>{
 const CONFIG={
   apiKey:'AIzaSyAfpMv9RrYfCx86pHddTH_b6gzE7i6Y7m0',
@@ -47,11 +47,12 @@ let base;try{base=JSON.parse(localStorage.getItem(SK)||'null')}catch(e){}
 const saveBase=()=>{try{localStorage.setItem(SK,JSON.stringify(base))}catch(e){}};
 
 let auth,db;
+const emu=/^(localhost|127\.0\.0\.1)$/.test(location.hostname)&&new URLSearchParams(location.search).has('emulator');
 try{
   const app=F.initializeApp(CONFIG),web=/^https?:$/.test(location.protocol);
   auth=F.initializeAuth(app,{persistence:[F.indexedDBLocalPersistence,F.browserLocalPersistence],...(web?{popupRedirectResolver:F.browserPopupRedirectResolver}:{})});
   // For local testing against the Firebase emulators: http://localhost:<port>/?emulator
-  if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)&&new URLSearchParams(location.search).has('emulator')){
+  if(emu){
     db=F.initializeFirestore(app,{localCache:F.memoryLocalCache()});
     F.connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});F.connectFirestoreEmulator(db,'127.0.0.1',8080)}
   else try{db=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})})}
@@ -61,7 +62,8 @@ try{
 const provider=new F.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});
 
 /* state */
-let user=null,role='out',admin=false,note='',busy=false,unsubs=[],remote={},fresh={},pending={},merged=false,timer=0,dirty=false;
+let user=null,role='out',admin=false,note='',busy=false,
+  mail='',mailTo='',mailStep='',mailLink='',mailBusy=false,unsubs=[],remote={},fresh={},pending={},merged=false,timer=0,dirty=false;
 
 /* ---------- the account button and panel ---------- */
 const ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1.2-3.3 3.8-5 7-5s5.8 1.7 7 5"/></svg>';
@@ -83,19 +85,33 @@ function draw(){
   btn.innerHTML=(user&&user.photoURL?`<img src="${esc(user.photoURL)}" alt="" referrerpolicy="no-referrer">`:ICON)+(s?`<i class="dot ${s}"></i>`:'');
   btn.title=user?`${user.email}: ${txt}`:'Sign in to sync with the team';btn.setAttribute('aria-label',btn.title);
   let h;
-  if(!user)h=`<h3>Team sync</h3><p>Sign in with Google to share songs, tags and service plans with the worship team and keep them the same on every device.</p>
-    ${busy?`<p class="muted">${desk?'Finish signing in in the browser window that opened, then come back here.':'Finish signing in in the Google window.'}</p><button class="b" type="button" data-act="cancel">Cancel</button>`
-      :`<button class="b primary" type="button" data-act="in">Sign in with Google</button>`}`;
+  if(!user)h=`<h3>Team sync</h3>${busy?`<p class="muted">${desk?'Finish signing in in the browser window that opened, then come back here.':'Finish signing in in the Google window.'}</p><button class="b" type="button" data-act="cancel">Cancel</button>`
+    :mailStep==='sent'?`<p>We sent a sign-in link to <b>${esc(mailTo)}</b>. Open the email ${desk?'on this computer and click the link. Keep Belong open until it signs you in.':'on this device and tap the link to finish signing in.'}</p>
+      <p class="muted">No email after a few minutes? Check spam or junk.</p>
+      <form class="mailf" data-form="paste"><input class="inp" name="link" type="url" placeholder="Or paste the link from the email" aria-label="Sign-in link from the email" required><button class="b" type="submit" ${mailBusy?'disabled':''}>Sign in</button></form>
+      <button class="b" type="button" data-act="mailback">Use a different email</button>`
+    :mailStep==='confirm'?`<p>To finish signing in, type the email address the sign-in link was sent to.</p>
+      <form class="mailf" data-form="confirm"><input class="inp" name="email" type="email" autocomplete="email" placeholder="Email address" aria-label="Email address" value="${esc(mail)}" required><button class="b primary" type="submit" ${mailBusy?'disabled':''}>Sign in</button></form>
+      <button class="b" type="button" data-act="mailback">Cancel</button>`
+    :`<p>Sign in to share songs, tags and service plans with the worship team and keep them the same on every device.</p>
+      <button class="b primary" type="button" data-act="in">Sign in with Google</button>
+      <p class="or"><span>or</span></p>
+      <form class="mailf" data-form="send"><input class="inp" name="email" type="email" autocomplete="email" placeholder="Email address" aria-label="Email address" value="${esc(mail)}" required><button class="b" type="submit" ${mailBusy?'disabled':''}>${mailBusy?'Sending…':'Email me a link'}</button></form>`}`;
   else{
     const who=`<p class="who">${user.photoURL?`<img src="${esc(user.photoURL)}" alt="" referrerpolicy="no-referrer">`:''}<span><b>${esc(user.displayName||user.email)}</b>${user.displayName?`<small>${esc(user.email)}</small>`:""}</span></p>`;
-    if(role==='none')h=`<h3>Team sync</h3>${who}<p>This Google account isn't on the Belong team list yet. Ask whoever runs the app to add <b>${esc(user.email)}</b>. Until then, songs and plans stay on this device only.</p><button class="b" type="button" data-act="out">Sign out</button>`;
+    if(role==='none')h=`<h3>Team sync</h3>${who}<p>This account isn't on the Belong team list yet. Ask whoever runs the app to add <b>${esc(user.email)}</b>. Until then, songs and plans stay on this device only.</p><button class="b" type="button" data-act="out">Sign out</button>`;
     else h=`<h3>Team sync</h3>${who}<p><span class="pill">${role==='edit'?'Can edit':role==='view'?'View only':'…'}</span>${admin?' <span class="pill">Admin</span>':''}</p><p class="sync"><i class="dot ${s}"></i>${esc(txt)}</p>${role==='view'?'<p class="muted">You can read every song and service plan. Only editors can change them.</p>':''}<div class="acts">${admin?'<a class="b" href="#users" data-act="users">Manage users</a>':''}<button class="b" type="button" data-act="out">Sign out</button></div>`;}
   pop.innerHTML=h+(note?`<p class="err">${esc(note)}</p>`:'')}
-const open=on=>{pop.hidden=!on;btn.setAttribute('aria-expanded',on);if(on){note=note||'';draw();pop.querySelector('button')?.focus()}};
+const open=on=>{pop.hidden=!on;btn.setAttribute('aria-expanded',on);if(on){note=note||'';draw();(pop.querySelector('[data-form=confirm] input')||pop.querySelector('button'))?.focus()}};
 btn.onclick=()=>open(pop.hidden);
 document.addEventListener('pointerdown',e=>{if(!pop.hidden&&!pop.contains(e.target)&&!btn.contains(e.target))open(false)});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pop.hidden){open(false);btn.focus()}});
-pop.onclick=e=>{const a=e.target.closest('[data-act]')?.dataset.act;if(a==='in')signIn();if(a==='out')signOutNow();if(a==='cancel'){desk?.cancel?.();busy=false;draw()}if(a==='users')open(false)};
+pop.onclick=e=>{const a=e.target.closest('[data-act]')?.dataset.act;if(a==='in')signIn();if(a==='out')signOutNow();if(a==='cancel'){desk?.cancel?.();busy=false;draw()}if(a==='users')open(false);
+  if(a==='mailback'){if(desk&&mailStep==='sent')desk.cancel?.();mailStep='';mailLink='';note='';draw();pop.querySelector('[data-form] input')?.focus()}};
+pop.oninput=e=>{if(e.target.name==='email')mail=e.target.value};
+pop.onsubmit=e=>{e.preventDefault();const f=e.target.dataset.form,v=(e.target.elements[0].value||'').trim();
+  if(f==='send')sendLink(v);if(f==='confirm')finishLink(v,mailLink);
+  if(f==='paste'){if(F.isSignInWithEmailLink(auth,v))finishLink(mailTo,v);else{note='That isn\'t the sign-in link from the email. Copy the whole link and try again.';draw()}}};
 addEventListener('online',draw);addEventListener('offline',draw);
 
 /* ---------- signing in ---------- */
@@ -104,6 +120,11 @@ const why=e=>{const c=e&&e.code||'';
   if(c==='auth/popup-blocked')return'The sign-in window was blocked. Allow pop-ups for this site and try again.';
   if(c==='auth/unauthorized-domain')return'This web address isn\'t allowed to sign in yet. Add it under Authorized domains in Firebase Authentication settings.';
   if(c==='auth/network-request-failed'||offline())return'No connection. Connect to the internet to sign in.';
+  if(c==='auth/invalid-email'||c==='auth/missing-email')return'That email address doesn\'t look right, or isn\'t the one the link was sent to.';
+  if(c==='auth/invalid-action-code'||c==='auth/expired-action-code')return'This sign-in link has expired or was already used. Send yourself a new one.';
+  if(c==='auth/operation-not-allowed')return'Email link sign-in isn\'t turned on yet. Ask whoever runs the app to enable it in Firebase.';
+  if(c==='auth/quota-exceeded')return'Too many sign-in emails were sent today. Try again tomorrow, or sign in with Google.';
+  if(c==='auth/too-many-requests')return'Too many tries. Wait a few minutes and try again.';
   return'Sign-in didn\'t work'+(c?` (${c.replace('auth/','')})`:'')+'. Try again.'};
 async function signIn(){
   note='';busy=true;draw();
@@ -112,6 +133,34 @@ async function signIn(){
     else await F.signInWithPopup(auth,provider);
   }catch(e){note=why(e);if(note)console.warn(e)}
   busy=false;draw()}
+
+/* Sign-in by emailed link (Firebase email link, no password). The link brings the person back to this page,
+   which signs them in. The address is remembered on this device, so the link doesn't have to ask for it again.
+   On the desktop app, the link opens the Belong website in the browser, which hands it back to the app through
+   the same one-time address on this computer that Google sign-in uses (see the end of this file). */
+const EK='belong.signin.email';
+async function sendLink(email){
+  email=email.toLowerCase();mail=email;
+  if(!/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email)){note='Enter your full email address.';draw();return}
+  note='';mailBusy=true;draw();
+  let wait=null;
+  try{
+    let url=location.origin+location.pathname+(emu?'?emulator':'');
+    if(desk){if(!desk.linkStart)throw{code:'desktop-old'};const s=await desk.linkStart();url=s.url;wait=desk.linkWait()}
+    await F.sendSignInLinkToEmail(auth,email,{url,handleCodeInApp:true});
+    try{localStorage.setItem(EK,email)}catch(e){}
+    mailTo=email;mailStep='sent';
+  }catch(e){if(wait){desk.cancel?.();wait=null}note=e.code==='desktop-old'?'This version of the app can only sign in with Google.':why(e)||'Couldn\'t send the email. Try again.';console.warn(e)}
+  mailBusy=false;draw();
+  // Desktop: wait for the browser to hand the link over. Pasting the link in the panel works too.
+  if(wait){const r=await wait.catch(()=>null);if(r&&r.link&&!user&&mailStep==='sent'){open(true);finishLink(email,r.link)}}}
+async function finishLink(email,link){
+  email=(email||'').trim().toLowerCase();mail=email;
+  if(!email){note='Enter your email address.';draw();return}
+  note='';mailBusy=true;draw();
+  try{await F.signInWithEmailLink(auth,email,link);try{localStorage.removeItem(EK)}catch(e){}mailStep='';mailLink='';mailTo='';mail=''}
+  catch(e){note=why(e);console.warn(e);if(/action-code/.test(e.code||'')){mailStep='';mailLink=''}}
+  mailBusy=false;draw()}
 async function signOutNow(){note='';try{await F.signOut(auth)}catch(e){}open(false)}
 
 /* ---------- listening to Firestore ---------- */
@@ -188,14 +237,14 @@ function drawUsers(el){
   if(!usersUnsub)usersUnsub=F.onSnapshot(F.collection(db,'users'),snap=>{users=snap.docs.map(d=>({id:d.id,...d.data()}));if(usersEl&&document.body.classList.contains('pg-users'))paintUsers()},
     e=>{uerr='Couldn\'t load users ('+(e.code||'error')+').';paintUsers()});
   el.innerHTML=`<div class="wrap">
-    <div class="ph"><div><h1>Users</h1><p>Who can sign in to Belong with Google, and what they can do.</p></div></div>
+    <div class="ph"><div><h1>Users</h1><p>Who can sign in to Belong, and what they can do.</p></div></div>
     <form class="card ucard uadd" id="uadd" autocomplete="off">
       <h3>Add a person</h3>
-      <div class="uform"><input class="inp" id="uemail" type="email" placeholder="Google email address" aria-label="Google email address" required>
+      <div class="uform"><input class="inp" id="uemail" type="email" placeholder="Email address" aria-label="Email address" required>
       <input class="inp" id="uname" placeholder="Name (optional)" aria-label="Name">
       <label class="sw"><input type="checkbox" id="uedit"><span></span>Can edit</label>
       <button class="b primary" type="submit">Add</button></div>
-      <p class="muted">They sign in with this Google account. People who can't edit can read every song and service plan.</p>
+      <p class="muted">They sign in with Google (if it's a Google account) or with a link emailed to this address. People who can't edit can read every song and service plan.</p>
     </form>
     <div class="card ucard"><h3>People <small class="muted" id="ucount"></small></h3><div id="ulist"><p class="muted">Loading…</p></div></div></div>`;
   $('uadd').onsubmit=e=>{e.preventDefault();const em=$('uemail').value.trim().toLowerCase();
@@ -234,7 +283,22 @@ draw();
    After Google sign-in here, the browser is sent to the app's own one-time address on this computer
    (127.0.0.1), which hands the Google tokens to the app. They go nowhere else. */
 const qs=new URLSearchParams(location.search),port=qs.get('desktop-signin'),stt=qs.get('state');
-if(port&&/^\d{2,5}$/.test(port)&&stt&&/^[a-f0-9]{32,64}$/.test(stt)&&/^https:$/.test(location.protocol)){
+const fromLink=/^https?:$/.test(location.protocol)&&F.isSignInWithEmailLink(auth,location.href);
+const deskOK=port&&/^\d{2,5}$/.test(port)&&stt&&/^[a-f0-9]{32,64}$/.test(stt)&&/^https:$/.test(location.protocol);
+if(deskOK&&fromLink){
+  // A sign-in link the desktop app asked for: hand it to the app on this computer, which signs in with it.
+  const box=document.createElement('div');box.className='deskin';
+  box.innerHTML=`<div class="card"><img src="icons/icon-192.png" alt="" width="64" height="64"><h2>Signing in to the Belong app…</h2><p>If nothing happens, make sure Belong is still open on this computer and is waiting for the link. Opened this email on another device? Copy the link and paste it into Belong instead.</p></div>`;
+  document.body.appendChild(box);
+  const u=new URL(`http://127.0.0.1:${port}/callback`);u.searchParams.set('state',stt);u.searchParams.set('link',location.href);
+  location.replace(u.toString())}
+else if(fromLink){
+  // Back from the emailed link: sign in here, using the address saved when the link was sent.
+  mailLink=location.href;history.replaceState(null,'',location.pathname+(emu?'?emulator':'')+location.hash);
+  let em='';try{em=localStorage.getItem(EK)||''}catch(e){}
+  if(em)finishLink(em,mailLink).then(()=>{if(note)open(true)});
+  else{mailStep='confirm';open(true)}}
+else if(deskOK){
   const box=document.createElement('div');box.className='deskin';
   box.innerHTML=`<div class="card"><img src="icons/icon-192.png" alt="" width="64" height="64"><h2>Sign in to the Belong app</h2><p>Choose the Google account to use in the Belong app on this computer.</p><button class="b primary" type="button" id="deskgo">Continue with Google</button><p class="err" id="deskerr"></p></div>`;
   document.body.appendChild(box);
