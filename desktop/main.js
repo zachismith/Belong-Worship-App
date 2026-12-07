@@ -65,33 +65,55 @@ if (!app.requestSingleInstanceLock()) {
 <h1 style="font-size:22px;margin:0 0 8px">${title}</h1><p style="margin:0;color:#5c6460">${text}</p></div>`;
   const fromApp = e => (e.senderFrame?.url || '').startsWith('belong://');
 
-  ipcMain.handle('belong:sign-in', e => {
-    if (!fromApp(e)) return null;
+  // Starts the one-time address and resolves with its port and state, plus `result`, which settles with what the
+  // browser hands back: Google tokens, or an emailed sign-in link. A new sign-in ends any earlier one.
+  const listen = minutes => new Promise((resolve, reject) => {
     endSignIn(null);
-    return new Promise((resolve, reject) => {
-      const state = crypto.randomBytes(24).toString('hex');
-      const server = http.createServer((req, res) => {
-        const url = new URL(req.url, 'http://127.0.0.1');
-        if (url.pathname !== '/callback') { res.writeHead(404).end(); return; }
-        if (url.searchParams.get('state') !== state) {
-          res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' }).end(page('Sign-in expired', 'Go back to Belong and choose Sign in with Google again.'));
-          return;
-        }
-        const idToken = url.searchParams.get('id_token'), accessToken = url.searchParams.get('access_token');
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
-          .end(page('You are signed in', 'You can close this tab and go back to Belong.'));
-        if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
-        app.focus({ steal: true });
-        endSignIn(idToken || accessToken ? { idToken, accessToken } : null);
-      });
-      server.on('error', reject);
-      server.listen(0, '127.0.0.1', () => {
-        const { port } = server.address();
-        signing = { server, resolve, timer: setTimeout(() => endSignIn(null), 10 * 60 * 1000) };
-        shell.openExternal(`${SITE}?desktop-signin=${port}&state=${state}`);
-      });
+    const state = crypto.randomBytes(24).toString('hex');
+    let settle; const result = new Promise(r => { settle = r; });
+    const server = http.createServer((req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      if (url.pathname !== '/callback') { res.writeHead(404).end(); return; }
+      if (!signing || signing.server !== server || url.searchParams.get('state') !== state) {
+        res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' }).end(page('Sign-in expired', 'Go back to Belong and sign in again.'));
+        return;
+      }
+      const idToken = url.searchParams.get('id_token'), accessToken = url.searchParams.get('access_token');
+      // An emailed sign-in link only counts if it comes back to the Belong website, the address it was sent with.
+      const link = url.searchParams.get('link');
+      const okLink = link && link.startsWith(SITE) ? link : null;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
+        .end(page(okLink ? 'Back to Belong' : 'You are signed in', okLink ? 'Belong is signing you in. You can close this tab.' : 'You can close this tab and go back to Belong.'));
+      if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+      app.focus({ steal: true });
+      endSignIn(okLink ? { link: okLink } : idToken || accessToken ? { idToken, accessToken } : null);
+    });
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      signing = { server, resolve: settle, timer: setTimeout(() => endSignIn(null), minutes * 60 * 1000) };
+      resolve({ port, state, result });
     });
   });
+
+  ipcMain.handle('belong:sign-in', async e => {
+    if (!fromApp(e)) return null;
+    const s = await listen(10);
+    shell.openExternal(`${SITE}?desktop-signin=${s.port}&state=${s.state}`);
+    return s.result;
+  });
+
+  /* Sign-in by emailed link. The app sends the email itself (see sync.js), with a link back to the Belong website
+     carrying this one-time address. When the person clicks it, the website hands the link to the app here, and
+     the app signs in with it. Emails can take a while, so this waits longer than Google sign-in. */
+  let linkResult = Promise.resolve(null);
+  ipcMain.handle('belong:link-start', async e => {
+    if (!fromApp(e)) return null;
+    const s = await listen(30);
+    linkResult = s.result;
+    return { url: `${SITE}?desktop-signin=${s.port}&state=${s.state}` };
+  });
+  ipcMain.handle('belong:link-wait', e => (fromApp(e) ? linkResult : null));
   ipcMain.handle('belong:sign-in-cancel', e => { if (fromApp(e)) endSignIn(null); });
 
   app.whenReady().then(() => {

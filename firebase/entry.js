@@ -3,7 +3,8 @@
 export { initializeApp } from 'firebase/app';
 export {
   initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver,
-  GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut, onAuthStateChanged, connectAuthEmulator
+  GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut, onAuthStateChanged, connectAuthEmulator,
+  sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink
 } from 'firebase/auth';
 export {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
