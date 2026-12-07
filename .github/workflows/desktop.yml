@@ -54,7 +54,8 @@ jobs:
           gh release upload desktop-latest dist/Belong-Setup.exe --clobber
 
   mac:
-    runs-on: macos-latest
+    # Pinned: macos-latest jobs were left waiting for a machine and cancelled (GitHub Mac capacity, Dec 2026)
+    runs-on: macos-15
     defaults:
       run:
         working-directory: desktop
