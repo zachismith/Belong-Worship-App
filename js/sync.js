@@ -29,8 +29,9 @@ const KINDS={
     del(id){st().people=st().people.filter(s=>s.id!==id)}},
   // Sundays are keyed by their date; added services by date plus a suffix, and they carry their own date.
   // title and date are only sent when they say something, so Sunday records look the same as before.
+  // A song's capo for the service (1 to 11) is only sent when one is set.
   services:{all:()=>Object.entries(st().services).map(([id,r])=>({...r,_id:id})),id:r=>r._id,
-    pick:r=>({team:(r.team||[]).map(t=>({name:String(t.name||''),role:String(t.role||'')})),songs:(r.songs||[]).map(e=>({id:String(e.id),key:e.key||null})),notes:String(r.notes||''),updated:+r.updated||0,
+    pick:r=>({team:(r.team||[]).map(t=>({name:String(t.name||''),role:String(t.role||'')})),songs:(r.songs||[]).map(e=>({id:String(e.id),key:e.key||null,...(+e.capo>=1&&+e.capo<=11?{capo:+e.capo}:{})})),notes:String(r.notes||''),updated:+r.updated||0,
       ...(r.title?{title:String(r.title)}:{}),...(r.removed?{removed:true}:{}),...(r.date&&r.date!==r._id?{date:String(r.date)}:{})}),
     put(id,d){st().services[id]={date:id,...d}},
     del(id){delete st().services[id]}}

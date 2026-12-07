@@ -193,7 +193,7 @@ function render(src,o){
   const key=ki?keyName(mod(ki.r+o.off),ki.minor):meta.key,orig=ki?keyName(ki.r,ki.minor):meta.key;
   return`<article class="sheet ${o.cols?'cols':''} ${ly?'lyr':''}">
     <header class="head"><div><h1>${esc(meta.title||'Untitled song')}</h1>${meta.author?`<p>${esc(meta.author)}</p>`:''}</div>
-    <div class="meta">${chip(ki&&ki.guessed?'Key (from chords)':'Key',key,'k')}${o.off&&ki?chip('Original',orig):''}${chip('Tempo',meta.tempo)}${chip('Time',meta.time)}${chip('Capo',meta.capo)}</div></header>
+    <div class="meta">${chip(ki&&ki.guessed?'Key (from chords)':'Key',key,'k')}${o.off&&ki?chip('Original',orig):''}${chip('Tempo',meta.tempo)}${chip('Time',meta.time)}${chip('Capo',o.capo||meta.capo)}</div></header>
     <div class="body">${body||'<p class="ln" style="color:var(--mute)">Nothing here yet. Add lyrics with chords in [brackets].</p>'}</div>
     ${meta.copyright||meta.ccli?`<p class="copy">${esc(meta.copyright||'')}${meta.ccli?' · CCLI '+esc(meta.ccli):''}</p>`:''}</article>`}
 
@@ -279,9 +279,12 @@ const planned=s=>s.team.some(t=>t.name)||setSongs(s).length>0;
 /* The key a song is played in at a service: the key chosen for that service, or the song's own key */
 const entryOff=e=>{const s=songById(e.id),ki=s&&keyOfSong(s),k=keyInfo(e.key);return ki&&k?norm(k.r-ki.r):0};
 const entryKey=e=>keyLabel(songById(e.id),entryOff(e));
+/* A capo set for a song at a service (fret 1 to 11), shown on its chart as Capo #; none means no capo */
+const capoOf=e=>{const n=+(e&&e.capo);return n>=1&&n<=11?n:0};
+const capoTxt=e=>capoOf(e)?'Capo '+capoOf(e):'';
 const leader=s=>s.team.find(t=>t.name&&/lead/i.test(t.role||''))||s.team.find(t=>t.name);
 const teamHtml=s=>{const t=s.team.filter(x=>x.name);return t.length?`<ul class="team">${t.map(x=>`<li><b>${esc(x.name)}</b>${x.role?`<span>${esc(x.role)}</span>`:''}</li>`).join('')}</ul>`:'<p class="muted">No one is on the team yet.</p>'};
-const setHtml=(d,s,small)=>{const l=setSongs(s);return l.length?`<ol class="setl">${l.map(e=>{const so=songById(e.id),m=songMeta(so);return`<li><a href="#d-${d}/s-${esc(e.id)}">${esc(m.title||'Untitled')}${small||!m.author?'':`<small>${esc(m.author)}</small>`}</a><span class="kc">${esc(entryKey(e))}</span></li>`}).join('')}</ol>`:'<p class="muted">No songs picked yet.</p>'};
+const setHtml=(d,s,small)=>{const l=setSongs(s);return l.length?`<ol class="setl">${l.map(e=>{const so=songById(e.id),m=songMeta(so);return`<li><a href="#d-${d}/s-${esc(e.id)}">${esc(m.title||'Untitled')}${small||!m.author?'':`<small>${esc(m.author)}</small>`}</a>${capoOf(e)?`<span class="kc capo">${capoTxt(e)}</span>`:''}<span class="kc">${esc(entryKey(e))}</span></li>`}).join('')}</ol>`:'<p class="muted">No songs picked yet.</p>'};
 const summary=s=>{const l=leader(s),n=s.team.filter(t=>t.name).length,songs=setSongs(s).map(e=>songMeta(songById(e.id)).title||'Untitled');
   const who=l?`${l.name}${n>1?` + ${n-1} more`:''}`:'';return[who,songs.join(', ')].filter(Boolean).join(' · ')||'Nothing planned yet'};
 /* Where a service's charts open: its first song, or an empty charts page that points to the plan */
@@ -381,7 +384,8 @@ function drawDay(){
     const l=setSongs(s);
     songs=(l.length?l.map((e,i)=>{const so=songById(e.id),ki=keyOfSong(so),off=entryOff(e);
       const sel=ki?`<select class="b" data-key="${i}" aria-label="Key for this service">${Array.from({length:12},(_,k)=>`<option value="${keyName(k,ki.minor)}" ${mod(ki.r+off)===k?'selected':''}>${keyName(k,ki.minor)}${k===ki.r?' (orig)':''}</option>`).join('')}</select>`:`<span class="kc">${esc(entryKey(e))}</span>`;
-      return`<div class="srow"><em>${i+1}</em><b>${esc(songMeta(so).title||'Untitled')}</b>${sel}<button class="b up" type="button" data-mv="${i}" data-by="-1" aria-label="Move up" ${i?'':'disabled'}>↑</button><button class="b up" type="button" data-mv="${i}" data-by="1" aria-label="Move down" ${i<l.length-1?'':'disabled'}>↓</button><button class="b" type="button" data-rms="${i}" aria-label="Remove">×</button></div>`}).join(''):'<p class="muted">No songs picked yet. Add them below.</p>')
+      const cp=`<select class="b" data-capo="${i}" aria-label="Capo for this service"><option value="0">No capo</option>${Array.from({length:11},(_,k)=>`<option value="${k+1}" ${capoOf(e)===k+1?'selected':''}>Capo ${k+1}</option>`).join('')}</select>`;
+      return`<div class="srow"><em>${i+1}</em><b>${esc(songMeta(so).title||'Untitled')}</b>${sel}${cp}<button class="b up" type="button" data-mv="${i}" data-by="-1" aria-label="Move up" ${i?'':'disabled'}>↑</button><button class="b up" type="button" data-mv="${i}" data-by="1" aria-label="Move down" ${i<l.length-1?'':'disabled'}>↓</button><button class="b" type="button" data-rms="${i}" aria-label="Remove">×</button></div>`}).join(''):'<p class="muted">No songs picked yet. Add them below.</p>')
       +`<div class="picker"><input class="inp" id="pickq" type="search" placeholder="Find a song to add" value="${esc(pick)}" aria-label="Find a song to add"><div class="picks" id="picks"></div></div>`;
     notes=`<div class="card dcard full"><h3>Notes</h3><textarea class="inp" id="dnotes" placeholder="Theme, sermon series, run order, anything the team should know">${esc(s.notes||'')}</textarea></div>`}
   $('pg-day').innerHTML=`<div class="wrap">
@@ -417,6 +421,7 @@ dayEl.addEventListener('input',e=>{const t=e.target;
 dayEl.addEventListener('change',e=>{const t=e.target;
   if(t.id==='ddate'){if(/^\d{4}-\d\d-\d\d$/.test(t.value)){upd(s=>{s.date=t.value});drawDay()}return}
   if(t.id==='dtitle'){drawDay();return}
+  if(t.dataset.capo!=null){upd(s=>{s.songs=setSongs(s);const en=s.songs[+t.dataset.capo],n=+t.value;if(n)en.capo=n;else delete en.capo});return}
   if(t.dataset.key==null)return;
   upd(s=>{s.songs=setSongs(s);const en=s.songs[+t.dataset.key],ki=keyOfSong(songById(en.id));en.key=ki&&mod(keyInfo(t.value).r-ki.r)===0?null:t.value})});
 
@@ -424,9 +429,10 @@ dayEl.addEventListener('change',e=>{const t=e.target;
 function drawList(){
   if(day){const s=svc(day),l=setSongs(s);
     $('sidehead').innerHTML=`<a href="#d-${day}">‹ Back to the plan</a><h2>${esc(svcName(day))}</h2>${svcSub(day)?`<p>${esc(svcSub(day))}</p>`:''}<p>${esc(summary({...s,songs:[]}))}</p>`;
-    $('list').innerHTML=l.length?l.map((e,i)=>`<li><a href="#d-${day}/s-${esc(e.id)}" aria-current="${e.id===cur}"><em>${i+1}</em><b>${esc(songMeta(songById(e.id)).title||'Untitled')}</b><small>${esc(songMeta(songById(e.id)).author||'')}</small><i>${esc(entryKey(e))}</i></a></li>`).join(''):'<li class="empty">No songs for this service yet.</li>';
+    $('list').innerHTML=l.length?l.map((e,i)=>`<li><a href="#d-${day}/s-${esc(e.id)}" aria-current="${e.id===cur}"><em>${i+1}</em><b>${esc(songMeta(songById(e.id)).title||'Untitled')}</b><small>${esc([capoTxt(e),songMeta(songById(e.id)).author].filter(Boolean).join(' · '))}</small><i>${esc(entryKey(e))}</i></a></li>`).join(''):'<li class="empty">No songs for this service yet.</li>';
+    $('sidenotes').innerHTML=(s.notes||'').trim()?`<h3>Notes</h3><p>${esc(s.notes.trim())}</p>`:'';
     return}
-  $('sidehead').innerHTML='';
+  $('sidehead').innerHTML='';$('sidenotes').innerHTML='';
   const rows=store.songs.filter(matches).sort(byTitle);
   $('sidetags').innerHTML=ftags.map(t=>`<span class="tag">${esc(t)}<button class="x" type="button" data-untag="${esc(t)}" aria-label="Stop filtering by ${esc(t)}">×</button></span>`).join('');
   $('list').innerHTML=rows.length?rows.map(s=>{const m=songMeta(s);
@@ -448,7 +454,7 @@ function drawSong(){
   let nav='';
   if(day){const l=setSongs(svc(day)),i=l.findIndex(e=>e.id===cur),a=l[i-1],b=l[i+1],t=e=>esc(songMeta(songById(e.id)).title||'Untitled');
     nav=`<nav class="nextsong" aria-label="Service songs">${a?`<a class="b" href="#d-${day}/s-${esc(a.id)}">‹ ${t(a)}</a>`:'<span></span>'}${b?`<a class="b primary" href="#d-${day}/s-${esc(b.id)}">Next: ${t(b)} ›</a>`:''}</nav>`}
-  $('view').innerHTML=render(s.src,{off,mode:p.mode,num:p.num,cols:p.cols})+nav;
+  $('view').innerHTML=render(s.src,{off,mode:p.mode,num:p.num,cols:p.cols,capo:capoOf(curEntry())||''})+nav;
   $('key').innerHTML=ki?Array.from({length:12},(_,i)=>{const sh=norm(i-ki.r);return`<option value="${sh}" ${sh===norm(off)?'selected':''}>${keyName(i,ki.minor)}</option>`}).join(''):'<option>No key</option>';
   for(const id of['dn','up','key','num'])$(id).disabled=!ki;
   $('m-ch').setAttribute('aria-pressed',p.mode!=='ly');$('m-ly').setAttribute('aria-pressed',p.mode==='ly');
