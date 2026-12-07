@@ -1,5 +1,5 @@
 /* Offline support: the app's own files are cached on install; fonts and the PDF reader are cached the first time they load. */
-const VERSION = 'belong-v7';
+const VERSION = 'belong-v8';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/chordpro.js', 'js/glyphs.js', 'js/pdf-import.js', 'js/app.js', 'js/firebase.js', 'js/sync.js',
@@ -32,7 +32,8 @@ self.addEventListener('fetch', e => {
   }
   if (new URL(url).origin !== location.origin) return;
   // Our own files: use the network when online so updates arrive, fall back to the cache offline.
-  e.respondWith(fetch(req).then(res => {
+  // no-cache makes the browser check with the server instead of reusing its own copy for up to 10 minutes.
+  e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
     const copy = res.clone();
     caches.open(VERSION).then(c => c.put(req, copy));
     return res;
