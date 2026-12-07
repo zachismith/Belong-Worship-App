@@ -226,13 +226,13 @@ window.BelongSync.drawUsers=drawUsers;
 draw();
 
 /* ---------- the website's half of desktop sign-in ----------
-   The Windows app opens this site in the normal browser with ?desktop-signin=<port>&state=<random>.
+   The desktop app (Windows or Mac) opens this site in the normal browser with ?desktop-signin=<port>&state=<random>.
    After Google sign-in here, the browser is sent to the app's own one-time address on this computer
    (127.0.0.1), which hands the Google tokens to the app. They go nowhere else. */
 const qs=new URLSearchParams(location.search),port=qs.get('desktop-signin'),stt=qs.get('state');
 if(port&&/^\d{2,5}$/.test(port)&&stt&&/^[a-f0-9]{32,64}$/.test(stt)&&/^https:$/.test(location.protocol)){
   const box=document.createElement('div');box.className='deskin';
-  box.innerHTML=`<div class="card"><img src="icons/icon-192.png" alt="" width="64" height="64"><h2>Sign in to Belong for Windows</h2><p>Choose the Google account to use in the Belong app on this computer.</p><button class="b primary" type="button" id="deskgo">Continue with Google</button><p class="err" id="deskerr"></p></div>`;
+  box.innerHTML=`<div class="card"><img src="icons/icon-192.png" alt="" width="64" height="64"><h2>Sign in to the Belong app</h2><p>Choose the Google account to use in the Belong app on this computer.</p><button class="b primary" type="button" id="deskgo">Continue with Google</button><p class="err" id="deskerr"></p></div>`;
   document.body.appendChild(box);
   $('deskgo').onclick=async()=>{$('deskerr').textContent='';
     try{const res=await F.signInWithPopup(auth,provider),c=F.GoogleAuthProvider.credentialFromResult(res);
