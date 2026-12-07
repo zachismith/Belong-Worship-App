@@ -435,13 +435,28 @@ $('key').onchange=e=>setOff(+e.target.value);
 $('m-ch').onclick=()=>{store.prefs.mode='ch';persist();drawSong()};
 $('m-ly').onclick=()=>{store.prefs.mode='ly';persist();drawSong()};
 $('num').onclick=()=>{store.prefs.num=!store.prefs.num;persist();drawSong()};
-$('cols').onclick=()=>{store.prefs.cols=!store.prefs.cols;persist();drawSong()};
+$('cols').onclick=()=>{store.prefs.cols=!store.prefs.cols;persist();fitChart();drawSong()};
 $('sm').onclick=()=>{store.prefs.fs=Math.max(14,store.prefs.fs-1);persist();drawSong()};
 $('lg').onclick=()=>{store.prefs.fs=Math.min(34,store.prefs.fs+2);persist();drawSong()};
 /* Hide or show the song list on wide screens; the choice is remembered */
 const drawSide=()=>{const h=!!store.prefs.side;document.body.classList.toggle('noside',h);$('side').setAttribute('aria-expanded',!h);$('side').title=(h?'Show':'Hide')+' song list (Ctrl+\\)'};
 $('side').onclick=()=>{store.prefs.side=!store.prefs.side;persist();drawSide()};
 drawSide();
+/* Drag the edge of the song list to resize it (or focus it and use the arrow keys); double-click resets it */
+const sideW=w=>Math.round(Math.max(220,Math.min(w,Math.min(560,innerWidth*.5))));
+const applySideW=()=>document.documentElement.style.setProperty('--sidew',sideW(store.prefs.sidew||300)+'px');
+applySideW();addEventListener('resize',applySideW);
+$('grip').addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();const g=$('grip'),left=$('songs').getBoundingClientRect().left;g.setPointerCapture(e.pointerId);document.body.classList.add('resizing');
+  const mv=ev=>{store.prefs.sidew=sideW(ev.clientX-left);applySideW()};
+  const up=()=>{g.removeEventListener('pointermove',mv);g.removeEventListener('pointerup',up);g.removeEventListener('pointercancel',up);document.body.classList.remove('resizing');persist()};
+  g.addEventListener('pointermove',mv);g.addEventListener('pointerup',up);g.addEventListener('pointercancel',up)});
+$('grip').addEventListener('keydown',e=>{const d={ArrowLeft:-16,ArrowRight:16}[e.key];if(!d)return;e.preventDefault();store.prefs.sidew=sideW((store.prefs.sidew||300)+d);applySideW();persist()});
+$('grip').addEventListener('dblclick',()=>{store.prefs.sidew=300;applySideW();persist()});
+/* The chart scales with the space it has: bigger when the list is hidden or the window is wide, smaller in a narrow window.
+   A− and A+ still set the base size on top of this. */
+const fitChart=()=>{const w=$('view').clientWidth;if(!w)return;const f=Math.max(.85,Math.min(1.5,w/(store.prefs.cols?1500:820)));
+  document.documentElement.style.setProperty('--fit',f.toFixed(3))};
+if(window.ResizeObserver)new ResizeObserver(fitChart).observe($('view'));
 $('q').oninput=e=>{q=e.target.value.trim().toLowerCase();drawList()};
 
 /* chords-over-lyrics text (two-line style) -> inline ChordPro */
@@ -484,7 +499,19 @@ function edDraw(){
   $('tools').innerHTML=keySel+'<span>Insert chord</span>'+dia.map(c=>`<button class="b c" type="button" data-ins="[${esc(c)}]">${esc(c)}</button>`).join('')
    +'<span>Section</span>'+['Verse','Chorus','Bridge','Tag'].map(s=>`<button class="b" type="button" data-sec="${s}">${s}</button>`).join('')
    +'<button class="b" type="button" id="conv" title="Turn chord lines above lyric lines into inline [chords]">Convert chords-over-lyrics</button>';
+  for(const[id,k]of[['etempo','tempo'],['etime','time']])if(document.activeElement!==$(id))$(id).value=m[k]||'';
   $('prev').innerHTML=render(v,{off:0,mode:'ch',num:false,cols:false})}
+/* Set, change or remove a {name: value} line, keeping it with the other header lines */
+function setDirective(src,name,val){
+  const re=new RegExp('^[ \\t]*\\{\\s*'+name+'\\s*:[^}]*\\}[ \\t]*$','im');
+  if(re.test(src))return val?src.replace(re,'{'+name+': '+val+'}'):src.replace(new RegExp(re.source+'\\n?','im'),'');
+  if(!val)return src;
+  const L=String(src).split('\n');let i=0;while(i<L.length&&/^\s*\{(t|title|st|subtitle|artist|author|composer|key|tempo|time|capo)\s*:/i.test(L[i]))i++;
+  L.splice(i,0,'{'+name+': '+val+'}');return L.join('\n')}
+const metaIn=(name,clean)=>e=>{const a=$('src'),st=a.scrollTop,ss=a.selectionStart,old=a.value.length;a.value=setDirective(a.value,name,clean(e.target.value));
+  const d=a.value.length-old;a.setSelectionRange(Math.max(0,ss+d),Math.max(0,ss+d));a.scrollTop=st;edDraw()};
+$('etempo').oninput=metaIn('tempo',v=>{const n=Math.round(+v);return v.trim()&&n>0?String(Math.min(n,400)):''});
+$('etime').oninput=metaIn('time',v=>v.replace(/[{}]/g,'').trim());
 const insertAt=t=>{const a=$('src'),s=a.selectionStart,e=a.selectionEnd;a.focus();a.setRangeText(t,s,e,'end');edDraw()};
 $('tools').onclick=e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.ins)insertAt(b.dataset.ins);
