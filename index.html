@@ -34,6 +34,7 @@
   <ul id="list"></ul>
   <div class="foot"><label class="upl" for="imp">Upload PDF or ChordPro<input id="imp" type="file" accept="application/pdf,.pdf,.cho,.chordpro,.chopro,.crd,.pro,.txt" style="position:absolute;opacity:0;width:1px;height:1px"></label><span id="count"></span></div>
 </aside>
+<div class="grip" id="grip" role="separator" aria-orientation="vertical" aria-controls="songs" aria-label="Resize song list" tabindex="0" title="Drag to resize the song list. Double-click to reset."></div>
 <main id="main">
   <section class="page" id="pg-home"></section>
   <section class="page" id="pg-songs"></section>
@@ -66,6 +67,11 @@
     <button class="b" id="cpy" type="button">Copy ChordPro</button>
     <button class="b" id="cancel" type="button">Cancel</button>
     <button class="b primary" id="save" type="button">Save</button>
+  </div>
+  <div class="emeta" id="emeta">
+    <label>Tempo <input class="inp" id="etempo" type="number" inputmode="numeric" min="20" max="300" step="1" placeholder="BPM"></label>
+    <label>Time <input class="inp" id="etime" list="dl-time" placeholder="4/4" autocomplete="off"></label>
+    <datalist id="dl-time"><option value="4/4"><option value="3/4"><option value="6/8"><option value="2/4"><option value="2/2"><option value="12/8"><option value="9/8"><option value="6/4"><option value="5/4"><option value="7/8"></datalist>
   </div>
   <div class="tools" id="tools"></div>
   <div class="panes"><textarea id="src" spellcheck="false" aria-label="Song in ChordPro format"></textarea><div id="prev"></div></div>

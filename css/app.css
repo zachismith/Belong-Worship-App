@@ -43,9 +43,18 @@ a{color:var(--accent)}
 :root[data-dark] .theme .sun{display:none}:root[data-dark] .theme .moon{display:block}
 
 .shell{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr)}
-body.pg-song .shell{grid-template-columns:300px minmax(0,1fr)}
+body.pg-song .shell{grid-template-columns:var(--sidew,300px) 0 minmax(0,1fr)}
 body.pg-song.noside .shell{grid-template-columns:minmax(0,1fr)}
 main{height:100%;overflow:auto}
+/* drag handle between the song list and the chart */
+.grip{display:none;position:relative;z-index:3;width:0;cursor:col-resize;touch-action:none}
+body.pg-song:not(.noside) .grip{display:block}
+.grip::before{content:"";position:absolute;top:0;bottom:0;left:-5px;width:10px}
+.grip::after{content:"";position:absolute;top:50%;left:-3px;width:6px;height:44px;margin-top:-22px;border-radius:3px;background:var(--sideline);box-shadow:inset 0 1px 0 var(--hi);opacity:.0;transition:opacity .15s}
+.grip:hover::after,.grip:focus-visible::after,body.resizing .grip::after{opacity:1}
+.grip:focus-visible{outline:none}
+.grip:focus-visible::after{background:var(--sage)}
+body.resizing{cursor:col-resize;user-select:none}
 .page{display:none}
 body.pg-home #pg-home,body.pg-songs #pg-songs,body.pg-sundays #pg-sundays,body.pg-day #pg-day,body.pg-song #pg-song{display:block}
 #pg-song{display:none;flex-direction:column;min-height:100%}
@@ -210,6 +219,9 @@ body.noside .sidebtn .arr{transform:rotate(180deg);transform-origin:12.25px 10px
 .tagrow input{height:28px;border-radius:999px;border:1px solid var(--rule);background:var(--bg);padding:0 11px;font-size:14px;width:150px}
 #view{padding:14px max(2.5vw,14px) 0}
 .sheet{width:100%;max-width:1040px;padding:28px max(3.5vw,18px) 40px;font-size:var(--fs)}
+/* the chart grows and shrinks with the space it has (--fit is set from the width of #view) */
+#view .sheet{max-width:none;font-size:calc(var(--fs) * var(--fit,1))}
+#view .nextsong{max-width:none}
 #view .sheet{background:var(--card);border:1px solid var(--rule);border-radius:var(--r);box-shadow:var(--lift)}
 .head{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:flex-end;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:16px;margin-bottom:22px}
 .head h1{font:800 clamp(30px,5vw,46px)/1.05 Archivo,sans-serif;letter-spacing:-.02em;margin:0;text-wrap:balance}
@@ -241,7 +253,7 @@ body.noside .sidebtn .arr{transform:rotate(180deg);transform-origin:12.25px 10px
 .note{font-size:13px;color:var(--mute);padding:14px max(4vw,16px) 24px;margin:0}
 
 /* editor */
-#ed{position:fixed;inset:0;z-index:5;background:var(--bg);display:none;grid-template-rows:auto auto minmax(0,1fr)}
+#ed{position:fixed;inset:0;z-index:5;background:var(--bg);display:none;grid-template-rows:auto auto auto minmax(0,1fr)}
 #ed.on{display:grid}
 .ehead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px max(2vw,16px);border-bottom:1px solid var(--rule);background:var(--card)}
 .ehead h2{font:800 20px/1 Archivo,sans-serif;margin:0 auto 0 0}
@@ -254,6 +266,9 @@ body.noside .sidebtn .arr{transform:rotate(180deg);transform-origin:12.25px 10px
 #prev{overflow:auto}
 #prev .sheet{font-size:17px;padding-top:18px}
 .etabs{display:none}
+.emeta{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px max(2vw,16px);border-bottom:1px solid var(--rule);background:var(--soft)}
+.emeta label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);font-weight:600}
+.emeta .inp{width:92px;height:36px;color:var(--ink);font:700 16px Archivo Narrow,sans-serif}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9;box-shadow:0 8px 24px -8px rgba(0,0,0,.4)}
 .toast.on{opacity:1}
 
@@ -266,7 +281,7 @@ body.noside .sidebtn .arr{transform:rotate(180deg);transform-origin:12.25px 10px
 .theme{margin-left:auto}
 main{padding-bottom:calc(66px + env(safe-area-inset-bottom))}
 body.pg-song .shell{grid-template-columns:minmax(0,1fr)}
-body.pg-song aside{display:none}
+body.pg-song aside,.grip{display:none!important}
 .sidebtn{display:none!important}
 .back{display:inline-flex!important}
 .cols .body{column-count:1}
